@@ -24,6 +24,7 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.schedule.assistant.R;
+import com.schedule.assistant.SchedulingAssistantApp;
 import com.schedule.assistant.adapter.BackupHistoryAdapter;
 import com.schedule.assistant.databinding.FragmentBackupBinding;
 import com.schedule.assistant.model.BackupHistoryItem;
@@ -232,8 +233,10 @@ public class BackupFragment extends Fragment implements BackupHistoryAdapter.OnB
                 showRestoreProgress(false);
                 if (success) {
                     Toast.makeText(requireContext(), R.string.backup_restore_success, Toast.LENGTH_SHORT).show();
+                    SchedulingAssistantApp app = (SchedulingAssistantApp) requireActivity().getApplication();
                     // 恢复成功后返回上一页
                     Navigation.findNavController(requireView()).navigateUp();
+                    app.reloadSettings();
                 } else {
                     Toast.makeText(requireContext(), R.string.backup_restore_failed, Toast.LENGTH_SHORT).show();
                 }

@@ -8,7 +8,8 @@ import android.util.Log;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
-import com.schedule.assistant.SchedulingAssistantApp;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
 import com.schedule.assistant.data.AppDatabase;
 import com.schedule.assistant.data.entity.AlarmEntity;
 import com.schedule.assistant.data.entity.UserProfile;
@@ -61,90 +62,28 @@ public class DataBackupService {
     }
 
     private boolean isBackupDataValid(BackupData backupData) {
-        if (backupData == null) {
-            Log.e(TAG, "Backup data is null");
-            return true;
-        }
-        
-        try {
-            // 检查必要的集合是否存在（可以为空列表，但不能为null）
-            if (backupData.getShifts() == null) {
-                Log.e(TAG, "Shifts list is null");
-                return true;
-            }
-            if (backupData.getShiftTypes() == null) {
-                Log.e(TAG, "ShiftTypes list is null");
-                return true;
-            }
-            
-            // 检查是否至少有一些有效数据
-            boolean hasData = !backupData.getShifts().isEmpty() || 
-                            !backupData.getShiftTypes().isEmpty() ||
-                            backupData.getUserSettings() != null;
-            
-            if (!hasData) {
-                Log.w(TAG, "Backup contains no data, but format is valid");
-            }
-            
-            // 只要格式正确就返回true，即使数据为空
-            return false;
-            
-        } catch (Exception e) {
-            Log.e(TAG, "Error validating backup data", e);
-            return true;
-        }
+        return backupData != null && backupData.getShifts() != null && backupData.getShiftTypes() != null;
     }
 
-    private BackupData createTempBackup() {
-        BackupData tempBackup = new BackupData();
-        
-        // 备份当前数据
-        tempBackup.setUserProfile(database.userProfileDao().getUserProfile());
-        tempBackup.setUserSettings(database.userSettingsDao().getUserSettings());
-        tempBackup.setAlarms(database.alarmDao().getAllAlarmsSync());
-        tempBackup.setShifts(database.shiftDao().getAllShiftsSync());
-        tempBackup.setShiftTemplates(database.shiftTemplateDao().getAllTemplatesSync());
-        tempBackup.setShiftTypes(database.shiftTypeDao().getAllTypesSync());
-        
-        return tempBackup;
-    }
-
-    private void restoreFromTempBackup(BackupData tempBackup) {
-        try {
-            // 清除当前数据
-            database.clearAllTables();
-            
-            // 恢复之前的数据
-            if (tempBackup.getUserProfile() != null) {
-                database.userProfileDao().insert(tempBackup.getUserProfile());
+    private BackupData readBackup(FileReader reader) {
+        JsonObject source = gson.fromJson(reader, JsonObject.class);
+        if (source != null) {
+            JsonElement legacyShiftTypes = source.get("g");
+            // 1.2.4 Release 的混淆将班次类型写在 g；当前格式的 g 是用户资料对象。
+            if (legacyShiftTypes != null && legacyShiftTypes.isJsonArray() && !source.has("i")) {
+                JsonObject normalized = new JsonObject();
+                normalized.add("a", source.get("a"));
+                normalized.add("g", source.get("b"));
+                normalized.add("b", source.get("c"));
+                normalized.add("c", source.get("d"));
+                normalized.add("d", source.get("e"));
+                normalized.add("e", source.get("f"));
+                normalized.add("f", legacyShiftTypes);
+                normalized.add("i", source.get("h"));
+                source = normalized;
             }
-            if (tempBackup.getUserSettings() != null) {
-                database.userSettingsDao().insert(tempBackup.getUserSettings());
-            }
-            if (tempBackup.getAlarms() != null) {
-                for (AlarmEntity alarm : tempBackup.getAlarms()) {
-                    database.alarmDao().insert(alarm);
-                }
-            }
-            if (tempBackup.getShiftTypes() != null) {
-                for (ShiftTypeEntity type : tempBackup.getShiftTypes()) {
-                    database.shiftTypeDao().insert(type);
-                }
-            }
-            if (tempBackup.getShiftTemplates() != null) {
-                for (ShiftTemplate template : tempBackup.getShiftTemplates()) {
-                    database.shiftTemplateDao().insert(template);
-                }
-            }
-            if (tempBackup.getShifts() != null) {
-                for (Shift shift : tempBackup.getShifts()) {
-                    database.shiftDao().insert(shift);
-                }
-            }
-        } catch (Exception e) {
-            Log.e(TAG, "Failed to restore from temp backup", e);
-            throw e;
         }
+        return gson.fromJson(source, BackupData.class);
     }
 
     private String getAppVersion() {
@@ -194,7 +133,7 @@ public class DataBackupService {
             backupData.setShiftTypes(types);
 
             // 验证备份数据
-            if (isBackupDataValid(backupData)) {
+            if (!isBackupDataValid(backupData)) {
                 Log.e(TAG, "Failed to create valid backup data");
                 return null;
             }
@@ -217,18 +156,13 @@ public class DataBackupService {
      */
     public boolean restoreData(File backupFile) {
         try {
-            // 读取备份文件
             BackupData backupData;
             try (FileReader reader = new FileReader(backupFile)) {
-                // 先打印文件内容以便调试
-                String content = new String(java.nio.file.Files.readAllBytes(backupFile.toPath()));
-                Log.d(TAG, "Backup file content: " + content);
-                
-                backupData = gson.fromJson(reader, BackupData.class);
+                backupData = readBackup(reader);
             }
 
-            if (backupData == null) {
-                Log.e(TAG, "Invalid backup file: backup data is null");
+            if (!isBackupDataValid(backupData)) {
+                Log.e(TAG, "Invalid backup data");
                 return false;
             }
 
@@ -239,100 +173,32 @@ public class DataBackupService {
                 return false;
             }
 
-            // 验证备份数据
-            if (isBackupDataValid(backupData)) {
-                Log.e(TAG, "Invalid or empty backup data");
-                return false;
-            }
-
-            // 打印备份数据的基本信息
-            Log.i(TAG, "Backup file details:");
-            Log.i(TAG, "- File path: " + backupFile.getPath());
-            Log.i(TAG, "- File size: " + backupFile.length() + " bytes");
-            Log.i(TAG, "- App version: " + backupData.getAppVersion());
-            Log.i(TAG, "- Format version: " + backupData.getFormatVersion());
-            Log.i(TAG, "- User profile present: " + (backupData.getUserProfile() != null));
-            Log.i(TAG, "- User settings present: " + (backupData.getUserSettings() != null));
-            Log.i(TAG, "- Number of alarms: " + (backupData.getAlarms() != null ? backupData.getAlarms().size() : 0));
-            Log.i(TAG, "- Number of shifts: " + (backupData.getShifts() != null ? backupData.getShifts().size() : 0));
-            Log.i(TAG, "- Number of shift templates: " + (backupData.getShiftTemplates() != null ? backupData.getShiftTemplates().size() : 0));
-            Log.i(TAG, "- Number of shift types: " + (backupData.getShiftTypes() != null ? backupData.getShiftTypes().size() : 0));
-
-            // 开始数据库事务
             database.runInTransaction(() -> {
-                try {
-                    Log.d(TAG, "Starting database transaction for data restore");
-
-                    // 在清除现有数据之前先备份
-                    BackupData tempBackup = createTempBackup();
-
-                    try {
-                        // 清除现有数据
-                        database.clearAllTables();
-
-                        // 恢复用户配置
-                        if (backupData.getUserProfile() != null) {
-                            database.userProfileDao().insert(backupData.getUserProfile());
-                        }
-
-                        // 恢复用户设置
-                        if (backupData.getUserSettings() != null) {
-                            database.userSettingsDao().insert(backupData.getUserSettings());
-                            // 应用恢复的设置
-                            ((SchedulingAssistantApp) context.getApplicationContext()).updateSettings(backupData.getUserSettings());
-                        }
-
-                        // 恢复闹钟数据
-                        if (backupData.getAlarms() != null) {
-                            for (AlarmEntity alarm : backupData.getAlarms()) {
-                                database.alarmDao().insert(alarm);
-                            }
-                        }
-
-                        // 恢复班次类型数据
-                        if (backupData.getShiftTypes() != null) {
-                            for (ShiftTypeEntity type : backupData.getShiftTypes()) {
-                                database.shiftTypeDao().insert(type);
-                            }
-                        }
-
-                        // 恢复班次模板数据
-                        if (backupData.getShiftTemplates() != null) {
-                            for (ShiftTemplate template : backupData.getShiftTemplates()) {
-                                database.shiftTemplateDao().insert(template);
-                            }
-                        }
-
-                        // 恢复班次数据
-                        if (backupData.getShifts() != null) {
-                            for (Shift shift : backupData.getShifts()) {
-                                database.shiftDao().insert(shift);
-                            }
-                        }
-
-                        // 验证恢复的数据
-                        verifyRestoredData(backupData);
-
-                    } catch (Exception e) {
-                        // 恢复失败，还原之前的数据
-                        Log.e(TAG, "Error during restore, rolling back to previous state", e);
-                        restoreFromTempBackup(tempBackup);
-                        throw e;
-                    }
-                } catch (Exception e) {
-                    Log.e(TAG, "Error during data restore transaction: " + e.getMessage(), e);
-                    throw e;
+                database.clearAllTables();
+                if (backupData.getUserProfile() != null) {
+                    database.userProfileDao().insert(backupData.getUserProfile());
                 }
+                if (backupData.getUserSettings() != null) {
+                    database.userSettingsDao().insert(backupData.getUserSettings());
+                }
+                if (backupData.getAlarms() != null) {
+                    for (AlarmEntity alarm : backupData.getAlarms()) {
+                        database.alarmDao().insert(alarm);
+                    }
+                }
+                for (ShiftTypeEntity type : backupData.getShiftTypes()) {
+                    database.shiftTypeDao().insert(type);
+                }
+                if (backupData.getShiftTemplates() != null) {
+                    for (ShiftTemplate template : backupData.getShiftTemplates()) {
+                        database.shiftTemplateDao().insert(template);
+                    }
+                }
+                for (Shift shift : backupData.getShifts()) {
+                    database.shiftDao().insert(shift);
+                }
+                verifyRestoredData(backupData);
             });
-
-            // 验证最终的数据库状态
-            Log.i(TAG, "Final database state after restore:");
-            Log.i(TAG, "- Number of alarms: " + database.alarmDao().getAllAlarmsSync().size());
-            Log.i(TAG, "- Number of shifts: " + database.shiftDao().getAllShiftsSync().size());
-            Log.i(TAG, "- Number of shift templates: " + database.shiftTemplateDao().getAllTemplatesSync().size());
-            Log.i(TAG, "- Number of shift types: " + database.shiftTypeDao().getAllTypesSync().size());
-            Log.i(TAG, "- User profile exists: " + (database.userProfileDao().getUserProfile() != null));
-            Log.i(TAG, "- User settings exists: " + (database.userSettingsDao().getUserSettings() != null));
 
             Log.i(TAG, "Data restore completed successfully");
             return true;

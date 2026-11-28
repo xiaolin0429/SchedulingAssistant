@@ -38,7 +38,7 @@ public class Shift {
     private long updateTime;
 
     @Ignore
-    private boolean isNewlyAdded;
+    private transient boolean isNewlyAdded;
 
     @Ignore
     public Shift(@NonNull String date, @NonNull ShiftType type) {
@@ -146,4 +146,4 @@ public class Shift {
     public int hashCode() {
         return Objects.hash(id, date, type, shiftTypeId, startTime, endTime, note, updateTime);
     }
-} 
+}

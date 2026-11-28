@@ -3,6 +3,7 @@ package com.schedule.assistant.data.entity;
 import androidx.annotation.NonNull;
 import androidx.room.Entity;
 import androidx.room.PrimaryKey;
+import com.google.gson.annotations.SerializedName;
 
 /**
  * 闹钟实体类
@@ -11,18 +12,30 @@ import androidx.room.PrimaryKey;
 @Entity(tableName = "alarms")
 public class AlarmEntity {
     @PrimaryKey(autoGenerate = true)
+    @SerializedName(value = "a", alternate = "id")
     private long id;
 
+    @SerializedName(value = "b", alternate = "name")
     private String name; // 闹钟名称
+    @SerializedName(value = "c", alternate = "timeInMillis")
     private long timeInMillis; // 闹钟时间（毫秒）
+    @SerializedName(value = "d", alternate = "enabled")
     private boolean enabled; // 是否启用
+    @SerializedName(value = "e", alternate = "repeat")
     private boolean repeat; // 是否重复
+    @SerializedName(value = "f", alternate = "repeatDays")
     private int repeatDays; // 重复日期（位图：周日=1，周一=2，周二=4，以此类推）
+    @SerializedName(value = "g", alternate = "soundUri")
     private String soundUri; // 铃声URI
+    @SerializedName(value = "h", alternate = "vibrate")
     private boolean vibrate; // 是否震动
+    @SerializedName(value = "i", alternate = "createTime")
     private long createTime; // 创建时间
+    @SerializedName(value = "j", alternate = "updateTime")
     private long updateTime; // 更新时间
+    @SerializedName(value = "k", alternate = "snoozeInterval")
     private int snoozeInterval; // 贪睡间隔（分钟）
+    @SerializedName(value = "l", alternate = "maxSnoozeCount")
     private int maxSnoozeCount; // 最大贪睡次数
 
     public AlarmEntity() {
