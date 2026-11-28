@@ -7,7 +7,6 @@ import android.util.Log;
 import androidx.lifecycle.LiveData;
 import com.schedule.assistant.data.AppDatabase;
 import com.schedule.assistant.data.dao.ShiftTypeDao;
-import com.schedule.assistant.data.entity.ShiftType;
 import com.schedule.assistant.data.entity.ShiftTypeEntity;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
@@ -54,40 +53,9 @@ public class ShiftTypeRepository {
     }
 
     public void initializeDefaultShiftTypes() {
-        Log.d(TAG, "initializeDefaultShiftTypes: 开始初始化默认班次类型");
         executorService.execute(() -> {
             try {
-                int count = shiftTypeDao.getShiftTypeCount();
-                Log.d(TAG, "当前班次类型数量: " + count);
-                if (count == 0) {
-                    Log.d(TAG, "开始创建默认班次类型");
-                    // 创建默认班次类型
-                    ShiftTypeEntity dayShift = new ShiftTypeEntity("早班", "08:00", "18:00", 0xFF4CAF50,
-                            ShiftType.DAY_SHIFT);
-                    dayShift.setDefault(true);
-                    dayShift.setUpdateTime(System.currentTimeMillis());
-
-                    ShiftTypeEntity nightShift = new ShiftTypeEntity("夜班", "20:00", "08:00", 0xFF2196F3,
-                            ShiftType.NIGHT_SHIFT);
-                    nightShift.setDefault(true);
-                    nightShift.setUpdateTime(System.currentTimeMillis());
-
-                    ShiftTypeEntity restDay = new ShiftTypeEntity("休息", "-", "-", 0xFFFF9800, ShiftType.REST_DAY);
-                    restDay.setDefault(true);
-                    restDay.setUpdateTime(System.currentTimeMillis());
-
-                    try {
-                        long dayShiftId = shiftTypeDao.insert(dayShift);
-                        long nightShiftId = shiftTypeDao.insert(nightShift);
-                        long restDayId = shiftTypeDao.insert(restDay);
-                        Log.d(TAG, String.format("默认班次类型创建成功 - 早班ID: %d, 夜班ID: %d, 休息ID: %d",
-                                dayShiftId, nightShiftId, restDayId));
-                    } catch (Exception e) {
-                        Log.e(TAG, "创建默认班次类型失败", e);
-                    }
-                } else {
-                    Log.d(TAG, "已存在班次类型，跳过初始化");
-                }
+                shiftTypeDao.seedDefaultTypesIfEmpty();
             } catch (Exception e) {
                 Log.e(TAG, "初始化默认班次类型时发生异常", e);
             }

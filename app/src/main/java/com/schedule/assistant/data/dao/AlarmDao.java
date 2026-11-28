@@ -33,6 +33,12 @@ public interface AlarmDao {
     @Query("SELECT * FROM alarms WHERE enabled = 1 ORDER BY timeInMillis ASC")
     LiveData<List<AlarmEntity>> getEnabledAlarms();
 
+    @Query("SELECT * FROM alarms WHERE enabled = 1 ORDER BY timeInMillis ASC")
+    List<AlarmEntity> getEnabledAlarmsSync();
+
+    @Query("UPDATE alarms SET timeInMillis = :timeInMillis WHERE id = :id AND enabled = 1")
+    void updateScheduledTime(long id, long timeInMillis);
+
     @Query("UPDATE alarms SET enabled = :enabled WHERE id = :id")
     void updateEnabled(long id, boolean enabled);
 

@@ -1,6 +1,7 @@
 """Exercise the installed APK on a disposable Android 11+ emulator using adb."""
 
 import argparse
+from datetime import datetime, timedelta
 import json
 from pathlib import Path
 import re
@@ -8,6 +9,7 @@ import subprocess
 import tempfile
 import time
 import xml.etree.ElementTree as ET
+from zoneinfo import ZoneInfo
 
 
 APP = "com.schedule.assistant"
@@ -43,8 +45,8 @@ class Emulator:
             time.sleep(0.2)
         raise AssertionError(f"UI control not found: {resource_id} {attrs}")
 
-    def tap(self, resource_id):
-        x1, y1, x2, y2 = map(int, re.findall(r"\d+", self.node(resource_id).get("bounds")))
+    def tap(self, resource_id, **attrs):
+        x1, y1, x2, y2 = map(int, re.findall(r"\d+", self.node(resource_id, **attrs).get("bounds")))
         self.run("shell", "input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2))
 
     def files(self):
@@ -52,6 +54,22 @@ class Emulator:
 
     def pid(self):
         return self.run("shell", f"pidof {APP} || true").strip()
+
+    def reboot(self):
+        boot_id_file = "/proc/sys/kernel/random/boot_id"
+        previous = self.run("shell", "cat", boot_id_file).strip()
+        self.run("reboot")
+        deadline = time.monotonic() + 75
+        while time.monotonic() < deadline:
+            try:
+                state = self.run("shell", f"cat {boot_id_file}; getprop sys.boot_completed").splitlines()
+                if len(state) == 2 and state[0] != previous and state[1] == "1":
+                    self.run("shell", "input", "keyevent", "82")
+                    return
+            except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+                pass
+            time.sleep(1)
+        raise AssertionError("Emulator did not finish rebooting")
 
     def backup_page(self):
         self.tap("profileMainFragment")
@@ -187,11 +205,105 @@ def check_language(device):
     print("PASS: chosen language survives restart and a system theme change, and can follow the system again")
 
 
+def check_first_schedule(device):
+    device.launch(clear=True)
+    device.tap("calendarDayText", text="14")
+    device.tap("startScheduleButton")
+    for name in ("早班", "夜班", "休息"):
+        device.node("text1", text=name)
+    device.tap("text1", text="夜班")
+    device.node("shiftTimeText", text="20:00 - 08:00")
+    device.launch()
+    device.tap("calendarDayText", text="14")
+    device.node("shiftTimeText", text="20:00 - 08:00")
+    print("PASS: first launch can save a default shift from Home without visiting the Shift tab")
+
+
+def check_boot_alarms(device):
+    device.run("shell", "mkdir", "-p", BACKUPS)
+    if device.files():
+        raise AssertionError("Use an emulator without existing public backups")
+    tz = ZoneInfo(device.run("shell", "getprop", "persist.sys.timezone").strip() or "UTC")
+    now = datetime.fromtimestamp(int(device.run("shell", "date", "+%s").strip()), tz)
+    future = now + timedelta(seconds=100)
+    repeat = future + timedelta(days=2)
+    expired = repeat - timedelta(days=7)
+    def millis(value):
+        return int(value.timestamp() * 1000)
+
+    legacy = json.loads(LEGACY.read_text())
+    base = legacy["d"][0]
+    legacy["d"] = [
+        dict(base, a=101, b="Future once", c=millis(future), d=True),
+        dict(base, a=102, b="Disabled", c=millis(future), d=False),
+        dict(base, a=103, b="Missed once", c=millis(expired), d=True),
+        dict(base, a=104, b="Weekly", c=millis(expired), d=True, e=True, f=1 << (repeat.isoweekday() % 7)),
+    ]
+    try:
+        device.launch(clear=True)
+        device.run("shell", "appops", "set", APP, "SCHEDULE_EXACT_ALARM", "allow")
+        if int(device.run("shell", "getprop", "ro.build.version.sdk")) >= 33:
+            device.run("shell", "pm", "grant", APP, "android.permission.POST_NOTIFICATIONS")
+        with tempfile.TemporaryDirectory() as temp:
+            fixture = Path(temp) / "alarms.json"
+            fixture.write_text(json.dumps(legacy))
+            device.restore(fixture)
+        saved = {row["a"]: row for row in device.export()["c"]}
+        assert {key for key, alarm in saved.items() if alarm["d"]} == {101, 103, 104}
+        package = device.run("shell", "dumpsys", "package", APP)
+        assert "stopped=false" in package and "notLaunched=false" in package
+        device.run("shell", "input", "keyevent", "3")
+        device.reboot()
+
+        # Check system registrations before launching the application or opening its alarm tab.
+        # sys.boot_completed can be ready well before Android delivers the last boot receivers.
+        deadline = time.monotonic() + 55
+        scheduled = set()
+        alarm_tag = re.compile(r"^\s*tag=\*walarm\*:com\.schedule\.assistant\.ACTION_ALARM_TRIGGERED\s*$", re.M)
+        while time.monotonic() < deadline:
+            registrations = device.run("shell", "dumpsys", "alarm")
+            logs = device.run("logcat", "-d", "-s", "AlarmScheduler")
+            scheduled = set(re.findall(r"scheduleAppAlarm: alarmId=(\d+), enabled=true", logs))
+            if scheduled == {"101", "104"} and len(alarm_tag.findall(registrations)) == 2:
+                assert f"alarmId=101, enabled=true, time={future:%Y-%m-%d %H:%M:%S}" in logs
+                assert f"alarmId=104, enabled=true, time={repeat:%Y-%m-%d %H:%M:%S}" in logs
+                break
+            time.sleep(1)
+        else:
+            raise AssertionError(f"Expected alarms 101 and 104 after boot, found {scheduled} "
+                                 f"and {len(alarm_tag.findall(registrations))} pending registrations")
+
+        # The process was started by the system and has not been opened after the reboot.
+        deadline = time.monotonic() + max(0, future.timestamp() - time.time()) + 12
+        while time.monotonic() < deadline:
+            notifications = device.run("shell", "dumpsys", "notification")
+            if any("NotificationRecord" in line and f"pkg={APP}" in line and "alarm_channel" in line
+                   for line in notifications.splitlines()):
+                print("Observed the restored one-shot notification before opening the app", flush=True)
+                break
+            time.sleep(1)
+        else:
+            raise AssertionError("The restored one-shot alarm did not deliver a notification")
+
+        # Open a fresh task without force-stopping the app or triggering a second boot broadcast.
+        device.run("shell", "am", "start", "-W", "-f", "0x10008000", "-n", ACTIVITY)
+        device.node("calendarView")
+        restored = {row["a"]: row for row in device.export()["c"]}
+        assert not restored[102]["d"] and not restored[103]["d"]
+        assert restored[101]["c"] == millis(future)
+        assert restored[104]["d"] and restored[104]["c"] == millis(repeat)
+    finally:
+        for path in device.files():
+            device.run("shell", "rm", path)
+    print("PASS: reboot restores enabled future alarms, delivers the one-shot, and skips disabled or missed alarms")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--serial", required=True, help="Disposable emulator; clears app data")
     parser.add_argument("--adb", default="adb")
-    cases = {"backup": check_backup, "theme": check_theme, "language": check_language}
+    cases = {"backup": check_backup, "theme": check_theme, "language": check_language,
+             "first_schedule": check_first_schedule, "boot_alarms": check_boot_alarms}
     parser.add_argument("case", choices=cases)
     args = parser.parse_args()
     if not re.fullmatch(r"emulator-\d+", args.serial):

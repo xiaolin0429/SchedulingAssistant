@@ -14,9 +14,14 @@ import androidx.fragment.app.FragmentActivity;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.schedule.assistant.R;
 import com.schedule.assistant.data.AppDatabase;
+import com.schedule.assistant.data.dao.AlarmDao;
 import com.schedule.assistant.data.entity.AlarmEntity;
 import com.schedule.assistant.data.entity.UserSettings;
 import com.schedule.assistant.receiver.AlarmReceiver;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
 import java.util.Calendar;
 import java.util.ArrayList;
 
@@ -64,6 +69,65 @@ public class AlarmScheduler {
 
         // 只设置应用内闹钟
         scheduleAppAlarm(alarm);
+    }
+
+    /** Restore in-app alarms on a background thread after Android finishes booting. */
+    public void restoreAlarmsAfterBoot() {
+        if (!hasExactAlarmPermission()) {
+            android.util.Log.w(TAG, "没有精确闹钟权限，跳过开机恢复");
+            return;
+        }
+
+        AlarmDao dao = AppDatabase.getDatabase(context).alarmDao();
+        ZoneId zone = ZoneId.systemDefault();
+        for (AlarmEntity alarm : dao.getEnabledAlarmsSync()) {
+            long now = System.currentTimeMillis();
+            long savedTime = alarm.getTimeInMillis();
+            long nextTime = nextTriggerAfterBoot(alarm, now, zone);
+            if (nextTime <= now) {
+                // A missed one-shot must not ring as soon as the user unlocks the phone.
+                dao.updateEnabled(alarm.getId(), false);
+                continue;
+            }
+
+            alarm.setTimeInMillis(nextTime);
+            try {
+                // The same PendingIntent per alarm replaces a previous registration, without syncing
+                // a second copy to the system Clock app.
+                scheduleAppAlarm(alarm);
+                if (nextTime != savedTime) {
+                    dao.updateScheduledTime(alarm.getId(), nextTime);
+                }
+            } catch (SecurityException e) {
+                android.util.Log.w(TAG, "无法恢复闹钟 " + alarm.getId(), e);
+            }
+        }
+    }
+
+    private long nextTriggerAfterBoot(AlarmEntity alarm, long now, ZoneId zone) {
+        long savedTime = alarm.getTimeInMillis();
+        int repeatDays = alarm.isRepeat() ? alarm.getRepeatDays() & 0x7f : 0;
+        if (repeatDays == 0) {
+            return savedTime;
+        }
+
+        ZonedDateTime saved = Instant.ofEpochMilli(savedTime).atZone(zone);
+        // AlarmEntity stores Sunday in bit 0, while java.time numbers Sunday as 7.
+        if (savedTime > now && (repeatDays & (1 << (saved.getDayOfWeek().getValue() % 7))) != 0) {
+            return savedTime;
+        }
+
+        LocalDate firstDay = Instant.ofEpochMilli(Math.max(now, savedTime)).atZone(zone).toLocalDate();
+        for (int days = 0; days <= 7; days++) {
+            LocalDate day = firstDay.plusDays(days);
+            if ((repeatDays & (1 << (day.getDayOfWeek().getValue() % 7))) != 0) {
+                long next = day.atTime(saved.toLocalTime()).atZone(zone).toInstant().toEpochMilli();
+                if (next > now) {
+                    return next;
+                }
+            }
+        }
+        return -1;
     }
 
     /**
