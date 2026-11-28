@@ -1,12 +1,15 @@
 package com.schedule.assistant.data.entity;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.room.Entity;
 import androidx.room.PrimaryKey;
 import androidx.room.Ignore;
 import androidx.room.TypeConverters;
 import com.google.gson.annotations.SerializedName;
 import com.schedule.assistant.data.converter.ShiftTypeConverter;
+
+import java.util.List;
 
 @Entity(tableName = "shift_types")
 @TypeConverters(ShiftTypeConverter.class)
@@ -107,6 +110,33 @@ public class ShiftTypeEntity {
 
     public ShiftType getType() {
         return type;
+    }
+
+    /** 兼容旧版本编辑班次时丢失类型标记的内置记录。 */
+    public ShiftType getEffectiveType() {
+        if (isDefault && (type == null || type == ShiftType.NO_SHIFT || type == ShiftType.CUSTOM)) {
+            if ("休息".equals(name) || "Rest Day".equalsIgnoreCase(name)) return ShiftType.REST_DAY;
+            if ("早班".equals(name) || "Day Shift".equalsIgnoreCase(name)) return ShiftType.DAY_SHIFT;
+            if ("夜班".equals(name) || "Night Shift".equalsIgnoreCase(name)) return ShiftType.NIGHT_SHIFT;
+        }
+        return type == null || type == ShiftType.NO_SHIFT ? ShiftType.CUSTOM : type;
+    }
+
+    @Nullable
+    public static ShiftTypeEntity findDefaultType(@Nullable List<ShiftTypeEntity> types, ShiftType kind) {
+        if (types == null) return null;
+        ShiftTypeEntity marked = null;
+        ShiftTypeEntity historical = null;
+        for (ShiftTypeEntity candidate : types) {
+            if (!candidate.isDefault || candidate.id <= 0) continue;
+            if (candidate.type == kind) {
+                if (marked == null || candidate.id < marked.id) marked = candidate;
+            } else if (candidate.getEffectiveType() == kind
+                    && (historical == null || candidate.id < historical.id)) {
+                historical = candidate;
+            }
+        }
+        return marked != null ? marked : historical;
     }
 
     public void setType(ShiftType type) {

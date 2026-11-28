@@ -8,6 +8,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.fragment.app.Fragment;
 import androidx.lifecycle.ViewModelProvider;
+import androidx.navigation.Navigation;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.schedule.assistant.R;
@@ -68,6 +69,8 @@ public class ShiftTypeFragment extends Fragment implements ShiftTypeAdapter.OnSh
     private void setupViews() {
         binding.addButton.setOnClickListener(v -> showAddShiftTypeDialog());
         binding.autoScheduleFab.setOnClickListener(v -> showAutoScheduleDialog());
+        binding.scheduleRuleTemplatesEntry.setOnClickListener(v ->
+                Navigation.findNavController(v).navigate(R.id.navigation_schedule_rule_templates));
     }
 
     private void observeViewModel() {

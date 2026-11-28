@@ -73,8 +73,17 @@ public class DatabaseBuilderFactory {
                         MIGRATION_100_101,
                         MIGRATION_101_102,
                         MIGRATION_102_103,
-                        MIGRATION_103_104);
+                        MIGRATION_103_104,
+                        MIGRATION_104_105);
     }
+
+    private static final Migration MIGRATION_104_105 = new Migration(104, 105) {
+        @Override
+        public void migrate(@NonNull SupportSQLiteDatabase database) {
+            database.execSQL("CREATE TABLE IF NOT EXISTS schedule_rules (" +
+                    "id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, config TEXT NOT NULL)");
+        }
+    };
 
     // 数据库迁移策略定义
     private static final Migration MIGRATION_1_2 = new Migration(1, 2) {

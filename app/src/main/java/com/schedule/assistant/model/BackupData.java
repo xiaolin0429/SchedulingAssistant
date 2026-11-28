@@ -2,6 +2,7 @@ package com.schedule.assistant.model;
 
 import com.google.gson.annotations.SerializedName;
 import com.schedule.assistant.data.entity.AlarmEntity;
+import com.schedule.assistant.data.entity.ScheduleRule;
 import com.schedule.assistant.data.entity.UserProfile;
 import com.schedule.assistant.data.entity.UserSettings;
 import com.schedule.assistant.data.entity.Shift;
@@ -43,6 +44,9 @@ public class BackupData {
     
     @SerializedName("i")
     private String appVersion;
+
+    @SerializedName("j")
+    private List<ScheduleRule> scheduleRules;
 
     public BackupData() {
         this.backupTime = System.currentTimeMillis();
@@ -124,6 +128,14 @@ public class BackupData {
 
     public void setShiftTypes(List<ShiftTypeEntity> shiftTypes) {
         this.shiftTypes = shiftTypes;
+    }
+
+    public List<ScheduleRule> getScheduleRules() {
+        return scheduleRules;
+    }
+
+    public void setScheduleRules(List<ScheduleRule> scheduleRules) {
+        this.scheduleRules = scheduleRules;
     }
 
     public long getBackupTime() {

@@ -66,16 +66,12 @@ public class VersionInfoFragment extends Fragment {
     }
 
     private void setupUpdateHistory() {
-        String history = String.format(
-                getString(R.string.version_history_format),
-                "1.2.3",
-                "2025-02-12",
-                getString(R.string.version_history_v123))
-                + String.format(
-                        getString(R.string.version_history_format),
-                        "1.2.2",
-                        "2025-02-05",
-                        getString(R.string.version_history_v122));
+        String history = getString(R.string.version_history_format,
+                "1.3.0", "2026-11-28", getString(R.string.version_history_v130))
+                + getString(R.string.version_history_format,
+                        "1.2.3", "2025-02-12", getString(R.string.version_history_v123))
+                + getString(R.string.version_history_format,
+                        "1.2.2", "2025-02-05", getString(R.string.version_history_v122));
 
         binding.updateHistoryContent.setText(history);
     }

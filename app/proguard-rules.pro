@@ -28,3 +28,8 @@
 -keepclassmembers,allowobfuscation class com.schedule.assistant.data.entity.** {
     @com.google.gson.annotations.SerializedName <fields>;
 }
+-keep,allowobfuscation class com.schedule.assistant.data.entity.ScheduleRule {
+    public <init>();
+    @com.google.gson.annotations.SerializedName <fields>;
+}
+-keepclassmembers enum com.schedule.assistant.data.entity.ScheduleRule$Kind { *; }

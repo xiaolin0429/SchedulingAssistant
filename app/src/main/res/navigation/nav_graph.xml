@@ -45,6 +45,12 @@
         android:label="@string/title_shift_type" />
 
     <fragment
+        android:id="@+id/navigation_schedule_rule_templates"
+        android:name="com.schedule.assistant.ui.schedule.ScheduleRuleTemplatesFragment"
+        android:label="@string/schedule_rule_templates"
+        tools:layout="@layout/fragment_schedule_rule_templates" />
+
+    <fragment
         android:id="@+id/navigation_alarm"
         android:name="com.schedule.assistant.ui.alarm.AlarmFragment"
         android:label="@string/title_alarm"
@@ -178,4 +184,4 @@
         android:label="@string/developer_info"
         tools:layout="@layout/fragment_developer_info" />
 
-</navigation> 
+</navigation>

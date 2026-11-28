@@ -15,6 +15,8 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AlertDialog;
 import androidx.fragment.app.Fragment;
+import androidx.lifecycle.LiveData;
+import androidx.lifecycle.Observer;
 import androidx.lifecycle.ViewModelProvider;
 import androidx.core.content.res.ResourcesCompat;
 import androidx.navigation.Navigation;
@@ -28,6 +30,7 @@ import com.schedule.assistant.data.entity.ShiftTypeEntity;
 import com.schedule.assistant.ui.calendar.CalendarDayBinder;
 import com.schedule.assistant.ui.calendar.CalendarHeaderBinder;
 import com.schedule.assistant.ui.dialog.NoteDialogFragment;
+import com.schedule.assistant.ui.dialog.OverwriteNoteConfirmationDialog;
 
 import java.time.DayOfWeek;
 import java.time.LocalDate;
@@ -170,8 +173,9 @@ public class HomeFragment extends Fragment implements CalendarDayBinder.OnDayCli
         });
 
         binding.startScheduleButton.setOnClickListener(v -> {
-            if (selectedDate != null) {
-                showShiftTypeDialog();
+            LocalDate date = selectedDate;
+            if (date != null) {
+                showShiftTypeDialog(date);
             } else {
                 Toast.makeText(requireContext(), R.string.please_select_date, Toast.LENGTH_SHORT).show();
             }
@@ -317,47 +321,38 @@ public class HomeFragment extends Fragment implements CalendarDayBinder.OnDayCli
         viewModel.loadMonthShifts(YearMonth.from(selectedDate));
     }
 
-    private void showShiftTypeDialog() {
-        if (selectedDate == null) {
-            Toast.makeText(requireContext(), R.string.please_select_date, Toast.LENGTH_SHORT).show();
-            return;
-        }
-
-        // 从ViewModel获取所有班次类型
-        viewModel.getAllShiftTypes().observe(getViewLifecycleOwner(), shiftTypes -> {
+    private void showShiftTypeDialog(LocalDate date) {
+        observeOnce(viewModel.getAllShiftTypes(), shiftTypes -> {
             if (shiftTypes == null || shiftTypes.isEmpty()) {
                 Toast.makeText(requireContext(), R.string.no_shift_types_available, Toast.LENGTH_SHORT).show();
                 return;
             }
 
-            // 创建一次性观察者检查是否存在班次
-            androidx.lifecycle.Observer<Shift> existingShiftObserver = new androidx.lifecycle.Observer<>() {
-                @Override
-                public void onChanged(Shift existingShift) {
-                    if (existingShift != null) {
-                        // 如果已存在班次，显示确认对话框
-                        new AlertDialog.Builder(requireContext())
-                                .setTitle(R.string.error)
-                                .setMessage(R.string.error_duplicate_shift)
-                                .setPositiveButton(R.string.confirm,
-                                        (dialog, which) -> showShiftTypeSelectionDialog(shiftTypes))
-                                .setNegativeButton(R.string.cancel, null)
-                                .show();
-                    } else {
-                        // 如果不存在班次，直接显示选择对话框
-                        showShiftTypeSelectionDialog(shiftTypes);
-                    }
-                    // 只移除这个临时观察者
-                    viewModel.getSelectedShift().removeObserver(this);
+            observeOnce(viewModel.getShiftForDate(date), existingShift -> {
+                if (existingShift == null) {
+                    showShiftTypeSelectionDialog(date, shiftTypes, null);
+                    return;
                 }
-            };
 
-            // 添加临时观察者
-            viewModel.getSelectedShift().observe(getViewLifecycleOwner(), existingShiftObserver);
+                OverwriteNoteConfirmationDialog.show(requireContext(), R.string.edit_shift,
+                        getString(R.string.change_shift_confirm_message),
+                        replacementNote -> showShiftTypeSelectionDialog(date, shiftTypes, replacementNote));
+            });
         });
     }
 
-    private void showShiftTypeSelectionDialog(List<ShiftTypeEntity> shiftTypes) {
+    private <T> void observeOnce(LiveData<T> source, Observer<T> observer) {
+        source.observe(getViewLifecycleOwner(), new Observer<T>() {
+            @Override
+            public void onChanged(T value) {
+                source.removeObserver(this);
+                observer.onChanged(value);
+            }
+        });
+    }
+
+    private void showShiftTypeSelectionDialog(LocalDate date, List<ShiftTypeEntity> shiftTypes,
+            @Nullable String replacementNote) {
         String[] shiftTypeNames = new String[shiftTypes.size()];
         for (int i = 0; i < shiftTypes.size(); i++) {
             shiftTypeNames[i] = shiftTypes.get(i).getName();
@@ -367,18 +362,18 @@ public class HomeFragment extends Fragment implements CalendarDayBinder.OnDayCli
                 .setTitle(R.string.select_shift_type)
                 .setItems(shiftTypeNames, (dialog, which) -> {
                     ShiftTypeEntity selectedType = shiftTypes.get(which);
-                    Shift shift = new Shift(selectedDate.format(formatter), ShiftType.CUSTOM);
+                    Shift shift = new Shift(date.format(formatter), ShiftType.CUSTOM);
                     shift.setShiftTypeId(selectedType.getId());
                     shift.setStartTime(selectedType.getStartTime());
                     shift.setEndTime(selectedType.getEndTime());
-                    viewModel.insertShift(shift);
+                    viewModel.insertShift(shift, replacementNote);
 
                     // 刷新日历显示
                     binding.calendarView.notifyCalendarChanged();
-                    // 刷新月度数据
-                    viewModel.loadMonthShifts(YearMonth.from(selectedDate));
-                    // 更新选中日期的排班信息
-                    viewModel.selectDate(selectedDate);
+                    if (date.equals(selectedDate)) {
+                        viewModel.loadMonthShifts(YearMonth.from(date));
+                        viewModel.selectDate(date);
+                    }
                 })
                 .setNegativeButton(R.string.cancel, null)
                 .show();

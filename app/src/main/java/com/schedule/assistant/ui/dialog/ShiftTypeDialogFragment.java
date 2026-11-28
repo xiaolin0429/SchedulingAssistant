@@ -11,6 +11,7 @@ import androidx.fragment.app.DialogFragment;
 import androidx.lifecycle.ViewModelProvider;
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment;
 import com.schedule.assistant.R;
+import com.schedule.assistant.data.entity.ShiftType;
 import com.schedule.assistant.data.entity.ShiftTypeEntity;
 import com.schedule.assistant.databinding.DialogShiftTypeBinding;
 import com.schedule.assistant.viewmodel.ShiftTypeViewModel;
@@ -36,6 +37,9 @@ public class ShiftTypeDialogFragment extends BottomSheetDialogFragment {
             args.putString("end_time", shiftType.getEndTime() != null ? shiftType.getEndTime() : "");
             args.putInt("color", shiftType.getColor());
             args.putBoolean("is_default", shiftType.isDefault());
+            if (shiftType.getType() != null) {
+                args.putString("original_type", shiftType.getType().name());
+            }
         }
         fragment.setArguments(args);
         return fragment;
@@ -57,6 +61,8 @@ public class ShiftTypeDialogFragment extends BottomSheetDialogFragment {
                     args.getInt("color"));
             currentShiftType.setId(args.getLong("id"));
             currentShiftType.setDefault(args.getBoolean("is_default"));
+            String originalType = args.getString("original_type");
+            if (originalType != null) currentShiftType.setType(ShiftType.valueOf(originalType));
             selectedColor = args.getInt("color");
         }
     }

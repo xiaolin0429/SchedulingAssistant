@@ -12,11 +12,15 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.schedule.assistant.data.AppDatabase;
 import com.schedule.assistant.data.entity.AlarmEntity;
+import com.schedule.assistant.data.entity.ScheduleRule;
 import com.schedule.assistant.data.entity.UserProfile;
 import com.schedule.assistant.data.entity.UserSettings;
 import com.schedule.assistant.data.entity.Shift;
 import com.schedule.assistant.data.entity.ShiftTemplate;
+import com.schedule.assistant.data.entity.ShiftType;
 import com.schedule.assistant.data.entity.ShiftTypeEntity;
+import com.schedule.assistant.data.repository.ScheduleRulePreferences;
+import com.schedule.assistant.data.repository.ScheduleRuleStore;
 import com.schedule.assistant.model.BackupData;
 
 import java.io.File;
@@ -25,8 +29,11 @@ import java.io.FileWriter;
 import java.io.IOException;
 import java.text.SimpleDateFormat;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
 
 /**
  * 数据备份服务
@@ -43,8 +50,12 @@ public class DataBackupService {
     private final Gson gson;
 
     public DataBackupService(Context context) {
+        this(context, AppDatabase.getDatabase(context));
+    }
+
+    DataBackupService(Context context, AppDatabase database) {
         this.context = context.getApplicationContext();
-        this.database = AppDatabase.getDatabase(context);
+        this.database = database;
         this.gson = new GsonBuilder()
                 .setPrettyPrinting()
                 .setDateFormat("yyyy-MM-dd HH:mm:ss")
@@ -101,36 +112,20 @@ public class DataBackupService {
      * 
      * @return 备份文件的路径，如果备份失败则返回null
      */
-    public String backupData() {
+public String backupData() {
         try {
-            // 创建备份数据对象
-            BackupData backupData = new BackupData();
-            
-            // 设置版本信息
-            backupData.setAppVersion(getAppVersion());
-
-            // 获取用户配置信息
-            UserProfile userProfile = database.userProfileDao().getUserProfile();
-            backupData.setUserProfile(userProfile);
-
-            UserSettings userSettings = database.userSettingsDao().getUserSettings();
-            backupData.setUserSettings(userSettings);
-
-            // 获取闹钟数据
-            List<AlarmEntity> alarms = database.alarmDao().getAllAlarmsSync();
-            backupData.setAlarms(alarms);
-
-            // 获取班次数据
-            List<Shift> shifts = database.shiftDao().getAllShiftsSync();
-            backupData.setShifts(shifts);
-
-            // 获取班次模板数据
-            List<ShiftTemplate> templates = database.shiftTemplateDao().getAllTemplatesSync();
-            backupData.setShiftTemplates(templates);
-
-            // 获取班次类型数据
-            List<ShiftTypeEntity> types = database.shiftTypeDao().getAllTypesSync();
-            backupData.setShiftTypes(types);
+            BackupData backupData = database.runInTransaction(() -> {
+                BackupData snapshot = new BackupData();
+                snapshot.setAppVersion(getAppVersion());
+                snapshot.setUserProfile(database.userProfileDao().getUserProfile());
+                snapshot.setUserSettings(database.userSettingsDao().getUserSettings());
+                snapshot.setAlarms(database.alarmDao().getAllAlarmsSync());
+                snapshot.setShifts(database.shiftDao().getAllShiftsSync());
+                snapshot.setShiftTemplates(database.shiftTemplateDao().getAllTemplatesSync());
+                snapshot.setShiftTypes(database.shiftTypeDao().getAllTypesSync());
+                snapshot.setScheduleRules(new ScheduleRuleStore(database).all());
+                return snapshot;
+            });
 
             // 验证备份数据
             if (!isBackupDataValid(backupData)) {
@@ -173,7 +168,17 @@ public class DataBackupService {
                 return false;
             }
 
+            ScheduleRulePreferences preferences = new ScheduleRulePreferences(context);
+            long defaultId = preferences.getDefaultTemplateId();
+            boolean replacesRules = backupData.getScheduleRules() != null;
             database.runInTransaction(() -> {
+                ScheduleRuleStore rules = new ScheduleRuleStore(database);
+                List<ScheduleRule> restoredRules = backupData.getScheduleRules();
+                if (restoredRules == null) {
+                    restoredRules = rules.all();
+                    keepLegacyRules(restoredRules, database.shiftTypeDao().getAllTypesSync(),
+                            backupData.getShiftTypes());
+                }
                 database.clearAllTables();
                 if (backupData.getUserProfile() != null) {
                     database.userProfileDao().insert(backupData.getUserProfile());
@@ -197,8 +202,13 @@ public class DataBackupService {
                 for (Shift shift : backupData.getShifts()) {
                     database.shiftDao().insert(shift);
                 }
+                rules.restore(restoredRules);
                 verifyRestoredData(backupData);
             });
+            // 新快照的编号只在备份内部有效，不能作为本机默认模板的身份。
+            if (replacesRules && defaultId > 0 && preferences.getDefaultTemplateId() == defaultId) {
+                preferences.setDefaultTemplateId(0);
+            }
 
             Log.i(TAG, "Data restore completed successfully");
             return true;
@@ -208,8 +218,45 @@ public class DataBackupService {
         }
     }
 
+    /**
+     * 旧备份会替换班次类型表。同一数字 ID 可能在备份里属于另一种班次。
+     * 保留模板及已核实的引用；其余引用标记失效，交给用户重选。
+     */
+    private static void keepLegacyRules(List<ScheduleRule> rules, List<ShiftTypeEntity> before,
+            List<ShiftTypeEntity> restored) {
+        if (rules.isEmpty()) return;
+        Map<Long, ShiftTypeEntity> oldTypes = new HashMap<>();
+        Map<Long, ShiftTypeEntity> newTypes = new HashMap<>();
+        for (ShiftTypeEntity type : before) oldTypes.put(type.getId(), type);
+        for (ShiftTypeEntity type : restored) newTypes.put(type.getId(), type);
+        for (ScheduleRule rule : rules) {
+            rule.weekly.replaceAll((day, id) -> protectTypeId(id, oldTypes, newTypes));
+            rule.cycle.replaceAll(id -> protectTypeId(id, oldTypes, newTypes));
+            rule.monthly.replaceAll((day, id) -> protectTypeId(id, oldTypes, newTypes));
+        }
+    }
+
+    private static Long protectTypeId(Long id, Map<Long, ShiftTypeEntity> oldTypes,
+            Map<Long, ShiftTypeEntity> newTypes) {
+        if (id == null || id <= 0) return id;
+        ShiftTypeEntity previous = oldTypes.get(id);
+        ShiftTypeEntity restored = newTypes.get(id);
+        if (previous == null || restored == null || previous.getType() != restored.getType()
+                || previous.isDefault() != restored.isDefault()) return -id;
+        if (previous.isDefault() && previous.getType() != null
+                && previous.getType() != ShiftType.CUSTOM) return id;
+        return Objects.equals(previous.getName(), restored.getName())
+                && Objects.equals(previous.getStartTime(), restored.getStartTime())
+                && Objects.equals(previous.getEndTime(), restored.getEndTime())
+                && previous.getColor() == restored.getColor() ? id : -id;
+    }
+
     private void verifyRestoredData(BackupData backupData) {
         Log.d(TAG, "Starting data verification...");
+        if (backupData.getScheduleRules() != null) {
+            verifyListSize("schedule rules", backupData.getScheduleRules().size(),
+                    new ScheduleRuleStore(database).all().size());
+        }
 
         // 验证用户配置
         if (backupData.getUserProfile() != null) {
