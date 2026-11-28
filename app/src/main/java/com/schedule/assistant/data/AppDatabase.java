@@ -5,12 +5,14 @@ import androidx.room.Database;
 import androidx.room.RoomDatabase;
 import androidx.room.TypeConverters;
 import com.schedule.assistant.data.dao.AlarmDao;
+import com.schedule.assistant.data.dao.ScheduleRuleDao;
 import com.schedule.assistant.data.dao.ShiftDao;
 import com.schedule.assistant.data.dao.ShiftTemplateDao;
 import com.schedule.assistant.data.dao.ShiftTypeDao;
 import com.schedule.assistant.data.dao.UserProfileDao;
 import com.schedule.assistant.data.dao.UserSettingsDao;
 import com.schedule.assistant.data.entity.AlarmEntity;
+import com.schedule.assistant.data.entity.ScheduleRuleRecord;
 import com.schedule.assistant.data.entity.Shift;
 import com.schedule.assistant.data.entity.ShiftTemplate;
 import com.schedule.assistant.data.entity.ShiftTypeEntity;
@@ -26,7 +28,7 @@ import java.util.concurrent.Executors;
  * 使用单例模式管理数据库实例
  */
 @Database(entities = { Shift.class, ShiftTemplate.class, ShiftTypeEntity.class, AlarmEntity.class,
-        UserProfile.class, UserSettings.class }, version = 104, exportSchema = false)
+        UserProfile.class, UserSettings.class, ScheduleRuleRecord.class }, version = 105, exportSchema = false)
 @TypeConverters({ DateConverter.class, ShiftTypeConverter.class })
 public abstract class AppDatabase extends RoomDatabase {
     private static volatile AppDatabase INSTANCE;
@@ -41,6 +43,8 @@ public abstract class AppDatabase extends RoomDatabase {
     public abstract ShiftTemplateDao shiftTemplateDao();
 
     public abstract ShiftTypeDao shiftTypeDao();
+
+    public abstract ScheduleRuleDao scheduleRuleDao();
 
     public abstract AlarmDao alarmDao();
 

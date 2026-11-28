@@ -7,7 +7,6 @@ import androidx.lifecycle.MutableLiveData;
 import com.schedule.assistant.data.entity.Shift;
 import com.schedule.assistant.data.entity.ShiftTemplate;
 import com.schedule.assistant.data.entity.SortOption;
-import com.schedule.assistant.data.entity.ShiftType;
 import com.schedule.assistant.data.repository.ShiftRepository;
 import com.schedule.assistant.data.repository.ShiftTemplateRepository;
 import java.util.List;
@@ -145,40 +144,17 @@ public class ShiftViewModel extends AndroidViewModel {
     }
 
     public void updateNote(String date, String note) {
-        try {
-            shiftRepository.getShiftByDateDirect(date, shift -> {
-                if (shift == null) {
-                    Shift newShift = new Shift(date, ShiftType.NO_SHIFT);
-                    newShift.setNote(note);
-                    shiftRepository.insert(newShift, new ShiftRepository.RepositoryCallback() {
-                        @Override
-                        public void onSuccess() {
-                            refreshShifts();
-                        }
+        shiftRepository.saveNoteForDate(date, note, new ShiftRepository.RepositoryCallback() {
+            @Override
+            public void onSuccess() {
+                refreshShifts();
+            }
 
-                        @Override
-                        public void onError(String error) {
-                            errorMessage.setValue("error_update_note_failed");
-                        }
-                    });
-                } else {
-                    shift.setNote(note);
-                    shiftRepository.update(shift, new ShiftRepository.RepositoryCallback() {
-                        @Override
-                        public void onSuccess() {
-                            refreshShifts();
-                        }
-
-                        @Override
-                        public void onError(String error) {
-                            errorMessage.setValue("error_update_note_failed");
-                        }
-                    });
-                }
-            });
-        } catch (Exception e) {
-            errorMessage.setValue("error_update_note_failed");
-        }
+            @Override
+            public void onError(String error) {
+                errorMessage.setValue(error);
+            }
+        });
     }
 
     public void updateShiftTemplate(ShiftTemplate template, boolean updateExistingShifts) {

@@ -32,18 +32,35 @@ class Emulator:
         self.run("shell", "am", "start", "-W", "-n", ACTIVITY)
         self.node("calendarView")
 
+    def ui_nodes(self):
+        raw = self.run("exec-out", "uiautomator", "dump", "/dev/tty")
+        if "<?xml" not in raw or "</hierarchy>" not in raw:
+            return ()
+        xml = raw[raw.index("<?xml"):raw.index("</hierarchy>")] + "</hierarchy>"
+        return ET.fromstring(xml).iter("node")
+
     def node(self, resource_id, **attrs):
         for _ in range(4):
-            raw = self.run("exec-out", "uiautomator", "dump", "/dev/tty")
-            if "<?xml" in raw and "</hierarchy>" in raw:
-                xml = raw[raw.index("<?xml"):raw.index("</hierarchy>")] + "</hierarchy>"
-                root = ET.fromstring(xml)
-                for node in root.iter("node"):
-                    if (node.get("resource-id", "").split("/")[-1] == resource_id
-                            and all(node.get(key) == value for key, value in attrs.items())):
-                        return node
+            for node in self.ui_nodes():
+                if (node.get("resource-id", "").split("/")[-1] == resource_id
+                        and all(node.get(key) == value for key, value in attrs.items())):
+                    return node
             time.sleep(0.2)
         raise AssertionError(f"UI control not found: {resource_id} {attrs}")
+
+    def reveal(self, resource_id):
+        try:
+            return self.node(resource_id)
+        except AssertionError:
+            scroll_regions = [tuple(map(int, re.findall(r"\d+", node.get("bounds"))))
+                              for node in self.ui_nodes() if node.get("scrollable") == "true"]
+            if not scroll_regions:
+                raise
+            x1, y1, x2, y2 = max(scroll_regions, key=lambda b: (b[2] - b[0]) * (b[3] - b[1]))
+            x, height = (x1 + x2) // 2, y2 - y1
+            self.run("shell", "input", "swipe", str(x), str(y1 + height * 4 // 5),
+                     str(x), str(y1 + height // 5), "350")
+            return self.node(resource_id)
 
     def tap(self, resource_id, **attrs):
         x1, y1, x2, y2 = map(int, re.findall(r"\d+", self.node(resource_id, **attrs).get("bounds")))
@@ -219,6 +236,114 @@ def check_first_schedule(device):
     print("PASS: first launch can save a default shift from Home without visiting the Shift tab")
 
 
+def save_date_note(device, note):
+    device.tap("addNoteButton")
+    device.tap("noteEditText")
+    device.run("shell", "input", "text", note)
+    device.run("shell", "input", "keyevent", "4")
+    device.tap("confirmButton")
+    device.node("shiftNoteText", text=note)
+
+
+def choose_note_overwrite(device, replacement_note):
+    device.node("overwrite_note_checkbox", checked="false")
+    if replacement_note is not None:
+        device.tap("overwrite_note_checkbox")
+        device.node("replacement_note_input")
+        if replacement_note:
+            device.tap("replacement_note_input")
+            device.run("shell", "input", "text", replacement_note)
+            device.run("shell", "input", "keyevent", "4")
+    device.tap("button1")
+
+
+def check_home_note_overwrite(device):
+    device.launch(clear=True)
+    device.tap("calendarDayText", text="14")
+    device.tap("startScheduleButton")
+    device.tap("text1", text="夜班")
+    device.node("shiftTimeText", text="20:00 - 08:00")
+    save_date_note(device, "KeepThisNote")
+
+    device.tap("startScheduleButton")
+    choose_note_overwrite(device, None)
+    device.tap("text1", text="早班")
+    device.node("shiftTimeText", text="08:00 - 18:00")
+    device.node("shiftNoteText", text="KeepThisNote")
+
+    device.tap("startScheduleButton")
+    device.tap("overwrite_note_checkbox")
+    device.node("replacement_note_input")
+    device.tap("button2")
+    device.node("shiftTimeText", text="08:00 - 18:00")
+    device.node("shiftNoteText", text="KeepThisNote")
+
+    device.tap("startScheduleButton")
+    choose_note_overwrite(device, "NewDateNote")
+    device.tap("text1", text="夜班")
+    device.node("shiftTimeText", text="20:00 - 08:00")
+    device.node("shiftNoteText", text="NewDateNote")
+    device.launch()
+    device.tap("calendarDayText", text="14")
+    device.node("shiftNoteText", text="NewDateNote")
+    print("PASS: a manual shift change keeps the original note by default and can explicitly replace it")
+
+
+def check_batch_schedule(device, replacement_note=None):
+    device.run("shell", "mkdir", "-p", BACKUPS)
+    if device.files():
+        raise AssertionError("Use an emulator without existing public backups")
+    try:
+        device.launch(clear=True)
+        device.run("shell", "appops", "set", APP, "MANAGE_EXTERNAL_STORAGE", "allow")
+        today = datetime.fromisoformat(device.run("shell", "date", "+%Y-%m-%d").strip()).date()
+        device.tap("calendarDayText", text=str(today.day))
+        device.tap("startScheduleButton")
+        device.tap("text1", text="夜班")
+        device.node("shiftTimeText", text="20:00 - 08:00")
+        save_date_note(device, "KeepThisNote")
+        before = next(row for row in device.export()["d"] if row["b"] == today.isoformat())
+        device.launch()
+
+        device.tap("navigation_shift")
+        device.tap("auto_schedule_fab")
+        device.tap("schedule_choose_template")
+        device.tap("button3")  # 编辑本次规则，首屏只展示规则摘要。
+        weekday = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")[today.weekday()]
+        device.reveal(f"{weekday}_spinner")
+        device.tap(f"{weekday}_spinner")
+        device.tap("text1", text="早班")
+        device.tap("schedule_editor_save")
+        for resource_id in ("start_date", "end_date"):
+            device.reveal(resource_id)
+            device.tap(resource_id)
+            device.tap("confirm_button")
+        device.tap("preview_button")
+        device.reveal("preview_calendar")
+        device.node("schedule_fill_only", checked="true")
+        device.node("confirm_button", enabled="false")
+        device.reveal("schedule_overwrite_conflicts")
+        device.tap("schedule_overwrite_conflicts")
+        device.tap("confirm_button")
+        choose_note_overwrite(device, replacement_note)
+        device.node("auto_schedule_fab")
+
+        rows = [row for row in device.export()["d"] if row["b"] == today.isoformat()]
+        assert len(rows) == 1, rows
+        after = rows[0]
+        assert (after["e"], after["f"]) == ("08:00", "18:00"), after
+        expected_note = "KeepThisNote" if replacement_note is None else replacement_note
+        assert (after["a"], after.get("g")) == (before["a"], expected_note), after
+    finally:
+        for path in device.files():
+            device.run("shell", "rm", path)
+    print(f"PASS: weekly overwrite changes the shift, retains record ID, and saves note {expected_note!r}")
+
+
+def check_batch_note_overwrite(device):
+    check_batch_schedule(device, "NewBatchNote")
+
+
 def check_boot_alarms(device):
     device.run("shell", "mkdir", "-p", BACKUPS)
     if device.files():
@@ -303,7 +428,10 @@ def main():
     parser.add_argument("--serial", required=True, help="Disposable emulator; clears app data")
     parser.add_argument("--adb", default="adb")
     cases = {"backup": check_backup, "theme": check_theme, "language": check_language,
-             "first_schedule": check_first_schedule, "boot_alarms": check_boot_alarms}
+             "first_schedule": check_first_schedule, "batch_schedule": check_batch_schedule,
+             "home_note_overwrite": check_home_note_overwrite,
+             "batch_note_overwrite": check_batch_note_overwrite,
+             "boot_alarms": check_boot_alarms}
     parser.add_argument("case", choices=cases)
     args = parser.parse_args()
     if not re.fullmatch(r"emulator-\d+", args.serial):

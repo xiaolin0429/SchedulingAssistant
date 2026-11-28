@@ -1,6 +1,7 @@
 package com.schedule.assistant.ui.home;
 
 import android.app.Application;
+import androidx.annotation.Nullable;
 import androidx.lifecycle.AndroidViewModel;
 import androidx.lifecycle.LiveData;
 import androidx.lifecycle.MutableLiveData;
@@ -12,6 +13,7 @@ import com.schedule.assistant.data.repository.ShiftTypeRepository;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.format.DateTimeFormatter;
+import java.util.Collections;
 import java.util.List;
 import android.os.Handler;
 import android.os.Looper;
@@ -82,7 +84,11 @@ public class HomeViewModel extends AndroidViewModel {
         currentShiftLiveData.observeForever(shiftObserver);
     }
 
-    public void insertShift(Shift shift) {
+    public LiveData<Shift> getShiftForDate(LocalDate date) {
+        return shiftRepository.getShiftByDate(date.format(dateFormatter));
+    }
+
+    public void insertShift(Shift shift, @Nullable String replacementNote) {
         try {
             if (shift.getStartTime() == null)
                 shift.setStartTime("");
@@ -92,25 +98,26 @@ public class HomeViewModel extends AndroidViewModel {
                 shift.setNote("");
             shift.setUpdateTime(System.currentTimeMillis());
 
-            shiftRepository.insert(shift, new ShiftRepository.RepositoryCallback() {
-                @Override
-                public void onSuccess() {
-                    mainHandler.post(() -> {
-                        try {
-                            isRefreshing = true;
-                            LocalDate shiftDate = LocalDate.parse(shift.getDate(), dateFormatter);
-                            refreshAllData(shiftDate);
-                        } finally {
-                            isRefreshing = false;
+            shiftRepository.replaceShiftsAtomically(Collections.singletonList(shift), replacementNote,
+                    new ShiftRepository.RepositoryCallback() {
+                        @Override
+                        public void onSuccess() {
+                            mainHandler.post(() -> {
+                                try {
+                                    isRefreshing = true;
+                                    LocalDate shiftDate = LocalDate.parse(shift.getDate(), dateFormatter);
+                                    refreshAllData(shiftDate);
+                                } finally {
+                                    isRefreshing = false;
+                                }
+                            });
+                        }
+
+                        @Override
+                        public void onError(String error) {
+                            mainHandler.post(() -> errorMessage.setValue(error));
                         }
                     });
-                }
-
-                @Override
-                public void onError(String error) {
-                    mainHandler.post(() -> errorMessage.setValue(error));
-                }
-            });
         } catch (Exception e) {
             mainHandler.post(() -> errorMessage.setValue("error_save_shift"));
         }

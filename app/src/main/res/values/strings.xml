@@ -124,6 +124,10 @@
     <string name="date">Date</string>
     <string name="note">Note</string>
     <string name="hint_note">Add note…</string>
+    <string name="change_shift_confirm_message">A shift already exists for this date. Its note is kept unless you choose to overwrite it.</string>
+    <string name="overwrite_note">Overwrite note</string>
+    <string name="replacement_note">New note</string>
+    <string name="replacement_note_clear_hint">Leave blank to clear the existing note.</string>
 
     <!-- Widget Management -->
     <string name="refresh_widget">Refresh Widget</string>
@@ -268,6 +272,7 @@
         • Fixed various UI issues\n
         • Performance improvements
     </string>
+    <string name="version_history_v130">1. Create weekly, repeating cycle, or monthly schedule templates.\n2. Open Auto Schedule with your default template and date fields, then preview changes.\n3. Keep existing shifts by default. When overwriting, choose to keep, replace, or clear notes.\n4. Save notes on unscheduled days and include rule templates in backups.</string>
     <string name="version_history_v123">1. Fixed backup and restore issues\n2. Improved notification reliability\n3. Added support for Android 14\n4. UI performance optimizations\n5. Bug fixes and improvements</string>
     <string name="version_history_v122">1. Added shift statistics feature\n2. Improved alarm reliability\n3. Fixed various UI issues\n4. Performance improvements</string>
     <string name="version_history_format">Version %1$s (%2$s)\n%3$s\n\n</string>
@@ -447,7 +452,7 @@
     <string name="end_date">End Date</string>
     <string name="preview">Preview</string>
     <string name="auto_schedule_confirm_title">Overwrite Existing Schedule</string>
-    <string name="auto_schedule_confirm_message">Existing schedules found between %1$s and %2$s. Do you want to overwrite them?</string>
+    <string name="auto_schedule_confirm_message">Existing schedules between %1$s and %2$s will be overwritten. Notes are kept by default. The note option applies only to dates with shifts overwritten in this run.</string>
     <string name="auto_schedule_success">Schedule generated successfully</string>
     <string name="auto_schedule_failed">Failed to generate schedule</string>
     <string name="invalid_date_range">Please select a valid date range</string>

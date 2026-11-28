@@ -1,5 +1,6 @@
 package com.schedule.assistant.data.repository;
 
+import androidx.annotation.Nullable;
 import androidx.lifecycle.LiveData;
 import android.app.Application;
 import android.os.Handler;
@@ -12,8 +13,6 @@ import com.schedule.assistant.data.AppDatabase;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.time.LocalDate;
-import java.time.format.DateTimeFormatter;
 
 public class ShiftRepository {
     private static final String TAG = "ShiftRepository";
@@ -174,6 +173,19 @@ public class ShiftRepository {
         });
     }
 
+    public void saveNoteForDate(String date, String note, RepositoryCallback callback) {
+        Handler main = new Handler(Looper.getMainLooper());
+        executorService.execute(() -> {
+            try {
+                shiftDao.saveNoteForDate(date, note);
+                main.post(callback::onSuccess);
+            } catch (Exception e) {
+                Log.e(TAG, "Error saving note", e);
+                main.post(() -> callback.onError("error_update_note_failed"));
+            }
+        });
+    }
+
     public void updateShiftTimesByType(long templateId, String startTime, String endTime,
             RepositoryCallback callback) {
         if (templateId <= 0) {
@@ -209,25 +221,21 @@ public class ShiftRepository {
         });
     }
 
-    public void deleteShiftsBetween(LocalDate startDate, LocalDate endDate) {
-        String startDateStr = startDate.format(DateTimeFormatter.ISO_LOCAL_DATE);
-        String endDateStr = endDate.format(DateTimeFormatter.ISO_LOCAL_DATE);
-        executorService.execute(() -> shiftDao.deleteShiftsBetween(startDateStr, endDateStr));
-    }
-
-    public void insertAll(List<Shift> shifts, RepositoryCallback callback) {
+    public void replaceShiftsAtomically(List<Shift> shifts, @Nullable String replacementNote,
+            RepositoryCallback callback) {
         executorService.execute(() -> {
             try {
-                shiftDao.insertAll(shifts);
+                shiftDao.replaceShiftsAtomically(shifts, replacementNote);
                 new Handler(Looper.getMainLooper()).post(() -> {
                     if (callback != null) {
                         callback.onSuccess();
                     }
                 });
             } catch (Exception e) {
+                Log.e(TAG, "Error replacing scheduled shifts", e);
                 new Handler(Looper.getMainLooper()).post(() -> {
                     if (callback != null) {
-                        callback.onError(e.getMessage());
+                        callback.onError(e.getMessage() != null ? e.getMessage() : "error_database_operation");
                     }
                 });
             }
