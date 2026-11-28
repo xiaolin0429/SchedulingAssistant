@@ -8,6 +8,7 @@ import androidx.room.Room;
 import androidx.room.RoomDatabase;
 import androidx.room.migration.Migration;
 import androidx.sqlite.db.SupportSQLiteDatabase;
+import com.schedule.assistant.data.dao.ShiftTypeDao;
 
 import java.util.Arrays;
 import java.util.List;
@@ -18,6 +19,13 @@ import java.util.List;
  */
 public class DatabaseBuilderFactory {
     private static final String DATABASE_NAME = "schedule_assistant.db";
+    private static final RoomDatabase.Callback SEED_SHIFT_TYPES = new RoomDatabase.Callback() {
+        @Override
+        public void onOpen(@NonNull SupportSQLiteDatabase database) {
+            // Seed before any screen can query the database, including older empty installs.
+            database.execSQL(ShiftTypeDao.SEED_DEFAULT_TYPES_IF_EMPTY);
+        }
+    };
 
     /**
      * 获取开发模式的数据库构建器
@@ -35,6 +43,7 @@ public class DatabaseBuilderFactory {
         }
         Log.d("DatabaseBuilderFactory", "Creating database builder with context: " + applicationContext);
         return Room.databaseBuilder(applicationContext, AppDatabase.class, DATABASE_NAME)
+                .addCallback(SEED_SHIFT_TYPES)
                 .fallbackToDestructiveMigration();
     }
 
@@ -49,6 +58,7 @@ public class DatabaseBuilderFactory {
         // 使用应用程序上下文以避免内存泄漏
         Context applicationContext = context.getApplicationContext();
         return Room.databaseBuilder(applicationContext, AppDatabase.class, DATABASE_NAME)
+                .addCallback(SEED_SHIFT_TYPES)
                 .addMigrations(
                         MIGRATION_1_2,
                         MIGRATION_2_3,

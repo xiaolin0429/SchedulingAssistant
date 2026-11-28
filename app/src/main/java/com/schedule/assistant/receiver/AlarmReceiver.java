@@ -11,6 +11,8 @@ import androidx.core.app.NotificationCompat;
 import androidx.core.app.NotificationManagerCompat;
 import com.schedule.assistant.R;
 import com.schedule.assistant.MainActivity;
+import com.schedule.assistant.data.AppDatabase;
+import com.schedule.assistant.service.AlarmScheduler;
 
 /**
  * 闹钟广播接收器
@@ -29,12 +31,22 @@ public class AlarmReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context context, Intent intent) {
         String action = intent.getAction();
-        if (action != null) {
-            if (action.equals(ACTION_ALARM_TRIGGERED) || action.equals(ACTION_ALARM_TRIGGER)) {
-                long alarmId = intent.getLongExtra(EXTRA_ALARM_ID, -1);
-                String alarmName = intent.getStringExtra(EXTRA_ALARM_NAME);
-                showAlarmNotification(context, alarmId, alarmName);
-            }
+        if (Intent.ACTION_BOOT_COMPLETED.equals(action)) {
+            PendingResult result = goAsync();
+            Context application = context.getApplicationContext();
+            AppDatabase.databaseWriteExecutor.execute(() -> {
+                try {
+                    new AlarmScheduler(application).restoreAlarmsAfterBoot();
+                } catch (RuntimeException e) {
+                    Log.e(TAG, "开机后恢复闹钟失败", e);
+                } finally {
+                    result.finish();
+                }
+            });
+        } else if (ACTION_ALARM_TRIGGERED.equals(action) || ACTION_ALARM_TRIGGER.equals(action)) {
+            long alarmId = intent.getLongExtra(EXTRA_ALARM_ID, -1);
+            String alarmName = intent.getStringExtra(EXTRA_ALARM_NAME);
+            showAlarmNotification(context, alarmId, alarmName);
         }
     }
 
