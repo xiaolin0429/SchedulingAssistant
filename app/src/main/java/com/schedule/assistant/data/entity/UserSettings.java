@@ -2,6 +2,7 @@ package com.schedule.assistant.data.entity;
 
 import androidx.room.Entity;
 import androidx.room.PrimaryKey;
+import com.google.gson.annotations.SerializedName;
 
 /**
  * 用户设置实体类
@@ -10,21 +11,27 @@ import androidx.room.PrimaryKey;
 @Entity(tableName = "user_settings")
 public class UserSettings {
     @PrimaryKey(autoGenerate = true)
+    @SerializedName(value = "a", alternate = "id")
     private int id;
 
     // 主题设置：0-跟随系统，1-浅色主题，2-深色主题
+    @SerializedName(value = "b", alternate = "themeMode")
     private int themeMode;
 
     // 语言设置：0-跟随系统，1-中文，2-英文
+    @SerializedName(value = "c", alternate = "languageMode")
     private int languageMode;
 
     // 通知设置：是否开启通知
+    @SerializedName(value = "d", alternate = "notificationEnabled")
     private boolean notificationEnabled;
 
     // 通知提醒时间（分钟）
+    @SerializedName(value = "e", alternate = "notificationAdvanceTime")
     private int notificationAdvanceTime;
 
     // 是否同步系统闹钟
+    @SerializedName(value = "f", alternate = "syncSystemAlarm")
     private boolean syncSystemAlarm;
 
     public UserSettings() {

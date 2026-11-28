@@ -19,3 +19,12 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+# Gson needs the declared collection types and JSON names in backups.
+-keepattributes Signature,RuntimeVisibleAnnotations,AnnotationDefault
+-keep,allowobfuscation class com.schedule.assistant.model.BackupData {
+    @com.google.gson.annotations.SerializedName <fields>;
+}
+-keepclassmembers,allowobfuscation class com.schedule.assistant.data.entity.** {
+    @com.google.gson.annotations.SerializedName <fields>;
+}

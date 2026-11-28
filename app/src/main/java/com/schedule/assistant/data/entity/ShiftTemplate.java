@@ -3,19 +3,28 @@ package com.schedule.assistant.data.entity;
 import androidx.annotation.NonNull;
 import androidx.room.Entity;
 import androidx.room.PrimaryKey;
+import com.google.gson.annotations.SerializedName;
 
 @Entity(tableName = "shift_templates")
 public class ShiftTemplate {
     @PrimaryKey(autoGenerate = true)
+    @SerializedName(value = "a", alternate = "id")
     private long id;
 
     @NonNull
+    @SerializedName(value = "b", alternate = "name")
     private String name; // 班次名称
+    @SerializedName(value = "c", alternate = "startTime")
     private String startTime; // 开始时间
+    @SerializedName(value = "d", alternate = "endTime")
     private String endTime; // 结束时间
+    @SerializedName(value = "e", alternate = "color")
     private int color; // 班次颜色
+    @SerializedName(value = "f", alternate = "isDefault")
     private boolean isDefault; // 是否为默认班次
+    @SerializedName(value = "g", alternate = "updateTime")
     private long updateTime; // 更新时间
+    @SerializedName(value = "h", alternate = "type")
     private ShiftType type; // 班次类型
 
     public ShiftTemplate(@NonNull String name, String startTime, String endTime, int color) {

@@ -5,7 +5,6 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.res.Configuration;
-import android.content.res.Resources;
 import android.os.Bundle;
 import android.os.LocaleList;
 import android.util.Log;
@@ -28,36 +27,14 @@ public class MainActivity extends AppCompatActivity {
 
     @Override
     protected void attachBaseContext(@NonNull Context newBase) {
-        Locale locale = SchedulingAssistantApp.getCurrentLocale();
-        if (locale == null) {
-            super.attachBaseContext(newBase);
-            return;
+        Locale locale = SchedulingAssistantApp.getPreferredLocale();
+        if (locale != null) {
+            // 只覆盖语言，保留系统主题和其他配置变化。
+            Configuration override = new Configuration();
+            override.setLocales(new LocaleList(locale));
+            newBase = newBase.createConfigurationContext(override);
         }
-
-        Context context = createConfigurationContext(newBase, locale);
-        super.attachBaseContext(context);
-    }
-
-    private Context createConfigurationContext(Context context, Locale locale) {
-        Resources res = context.getResources();
-        Configuration config = new Configuration(res.getConfiguration());
-        config.setLocales(new LocaleList(locale));
-        return context.createConfigurationContext(config);
-    }
-
-    @Override
-    public void applyOverrideConfiguration(Configuration overrideConfiguration) {
-        if (overrideConfiguration != null) {
-            int uiMode = overrideConfiguration.uiMode;
-            overrideConfiguration = new Configuration();
-            overrideConfiguration.uiMode = uiMode;
-
-            Locale locale = SchedulingAssistantApp.getCurrentLocale();
-            if (locale != null) {
-                overrideConfiguration.setLocales(new LocaleList(locale));
-            }
-        }
-        super.applyOverrideConfiguration(overrideConfiguration);
+        super.attachBaseContext(newBase);
     }
 
     @Override
@@ -97,9 +74,14 @@ public class MainActivity extends AppCompatActivity {
                     DataBackupService backupService = new DataBackupService(this);
                     new Thread(() -> {
                         try {
-                            backupService.restoreData(new File(backupFile));
-                            runOnUiThread(() -> Toast.makeText(this, R.string.backup_restore_success,
-                                    Toast.LENGTH_SHORT).show());
+                            boolean success = backupService.restoreData(new File(backupFile));
+                            runOnUiThread(() -> {
+                                Toast.makeText(this, success ? R.string.backup_restore_success :
+                                        R.string.backup_restore_failed, Toast.LENGTH_SHORT).show();
+                                if (success) {
+                                    ((SchedulingAssistantApp) getApplication()).reloadSettings();
+                                }
+                            });
                         } catch (Exception e) {
                             Log.e(TAG, "Error restoring data", e);
                             runOnUiThread(() -> Toast.makeText(this, R.string.backup_restore_failed,
@@ -134,18 +116,6 @@ public class MainActivity extends AppCompatActivity {
                 }
                 return true;
             });
-        }
-    }
-
-    @Override
-    public void onConfigurationChanged(@NonNull Configuration newConfig) {
-        super.onConfigurationChanged(newConfig);
-        Locale locale = SchedulingAssistantApp.getCurrentLocale();
-        if (locale != null) {
-            Configuration configuration = new Configuration(newConfig);
-            configuration.setLocales(new LocaleList(locale));
-            applyOverrideConfiguration(configuration);
-            recreate();
         }
     }
 }

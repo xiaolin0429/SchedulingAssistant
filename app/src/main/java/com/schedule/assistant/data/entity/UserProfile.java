@@ -2,13 +2,18 @@ package com.schedule.assistant.data.entity;
 
 import androidx.room.Entity;
 import androidx.room.PrimaryKey;
+import com.google.gson.annotations.SerializedName;
 
 @Entity(tableName = "user_profile")
 public class UserProfile {
     @PrimaryKey(autoGenerate = true)
+    @SerializedName(value = "a", alternate = "id")
     private int id;
+    @SerializedName(value = "b", alternate = "name")
     private String name;
+    @SerializedName(value = "c", alternate = "imageUri")
     private String imageUri;
+    @SerializedName(value = "d", alternate = "email")
     private String email;
 
     // Getters and setters

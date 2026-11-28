@@ -33,9 +33,13 @@ public class HomeViewModel extends AndroidViewModel {
     private YearMonth currentMonth;
 
     public HomeViewModel(Application application) {
+        this(application, new ShiftRepository(application), new ShiftTypeRepository(application));
+    }
+
+    HomeViewModel(Application application, ShiftRepository shiftRepository, ShiftTypeRepository shiftTypeRepository) {
         super(application);
-        shiftRepository = new ShiftRepository(application);
-        shiftTypeRepository = new ShiftTypeRepository(application);
+        this.shiftRepository = shiftRepository;
+        this.shiftTypeRepository = shiftTypeRepository;
         initializeObservers();
     }
 

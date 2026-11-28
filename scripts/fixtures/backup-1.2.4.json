@@ -1,0 +1,10 @@
+{
+  "a": 1,
+  "b": {"a": 1, "b": "Release profile", "c": "", "d": "release@example.com"},
+  "c": {"a": 1, "b": 0, "c": 0, "d": false, "e": 45, "f": false},
+  "d": [{"a": 1, "b": "Release alarm", "c": 1795849200000, "d": false, "e": false, "f": 0, "g": "", "h": true, "i": 1795845898563, "j": 1795845898563, "k": 5, "l": 3}],
+  "e": [{"a": 2, "b": "2026-11-28", "c": "CUSTOM", "d": 4, "e": "", "f": "", "g": "Release note", "h": 1795845852785}],
+  "f": [{"a": 1, "b": "Release template", "c": "08:00", "d": "18:00", "e": -11751600, "f": false, "g": 1795845725454, "h": "CUSTOM"}],
+  "g": [{"a": 4, "b": "Release shift type", "c": "08:00", "d": "18:00", "e": -11751600, "f": false, "g": 1795845725454, "h": "CUSTOM"}],
+  "h": "1.2.4"
+}

@@ -347,22 +347,7 @@ public class SettingsFragment extends Fragment {
      * @param themeMode 主题模式
      */
     private void saveThemeSettings(int themeMode) {
-        new Thread(() -> {
-            try {
-                UserSettings settings = userSettingsDao.getUserSettings();
-                if (settings != null) {
-                    settings.setThemeMode(themeMode);
-                    userSettingsDao.update(settings);
-                    requireActivity().runOnUiThread(() -> {
-                        ((SchedulingAssistantApp) requireActivity().getApplication()).updateSettings(settings);
-                        // 重新创建Activity以应用新主题
-                        requireActivity().recreate();
-                    });
-                }
-            } catch (Exception e) {
-                Log.e(TAG, "Error saving theme settings", e);
-            }
-        }).start();
+        ((SchedulingAssistantApp) requireActivity().getApplication()).updateThemeMode(themeMode);
     }
 
     /**
@@ -371,21 +356,7 @@ public class SettingsFragment extends Fragment {
      * @param languageMode 语言模式
      */
     private void saveLanguageSettings(int languageMode) {
-        new Thread(() -> {
-            try {
-                UserSettings settings = userSettingsDao.getUserSettings();
-                if (settings != null) {
-                    settings.setLanguageMode(languageMode);
-                    userSettingsDao.update(settings);
-                    requireActivity().runOnUiThread(() -> {
-                        ((SchedulingAssistantApp) requireActivity().getApplication()).updateSettings(settings);
-                        requireActivity().recreate();
-                    });
-                }
-            } catch (Exception e) {
-                Log.e(TAG, "Error saving language settings", e);
-            }
-        }).start();
+        ((SchedulingAssistantApp) requireActivity().getApplication()).updateLanguageMode(languageMode);
     }
 
     /**
