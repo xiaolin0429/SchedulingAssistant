@@ -33,3 +33,8 @@
     @com.google.gson.annotations.SerializedName <fields>;
 }
 -keepclassmembers enum com.schedule.assistant.data.entity.ScheduleRule$Kind { *; }
+
+# Room instantiates its generated database implementation by reflection.
+-keepclassmembers class com.schedule.assistant.data.AppDatabase_Impl {
+    public <init>();
+}
