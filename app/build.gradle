@@ -43,6 +43,13 @@ android {
 }
 
 dependencies {
+    constraints {
+        // Dependencies of Room's Java compiler and Robolectric, respectively.
+        annotationProcessor libs.guava
+        testImplementation libs.guava
+        testImplementation libs.bcprov
+    }
+
     implementation 'androidx.appcompat:appcompat:1.6.1'
     implementation 'com.google.android.material:material:1.10.0'
     implementation 'androidx.constraintlayout:constraintlayout:2.1.4'
