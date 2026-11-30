@@ -45,7 +45,10 @@ android {
 // Android Lint resolves its tools separately from the buildscript and the app.
 configurations.matching { it.name == 'androidLintTool' }.configureEach { lintTool ->
     def bouncycastle = libs.versions.bouncycastle.get()
+    lintTool.dependencyConstraints.add(project.dependencies.constraints.create(libs.commons.lang3.get()))
     lintTool.dependencyConstraints.add(project.dependencies.constraints.create(libs.guava.get()))
+    lintTool.dependencyConstraints.add(
+            project.dependencies.constraints.create('org.apache.httpcomponents:httpclient:4.5.14'))
     ['bcpkix', 'bcprov', 'bcutil'].each { module ->
         lintTool.dependencyConstraints.add(
                 project.dependencies.constraints.create("org.bouncycastle:${module}-jdk18on:${bouncycastle}"))

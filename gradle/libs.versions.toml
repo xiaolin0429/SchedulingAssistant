@@ -34,6 +34,7 @@ coroutines = "1.7.3"
 
 [libraries]
 bcprov = { group = "org.bouncycastle", name = "bcprov-jdk18on", version.ref = "bouncycastle" }
+commons-lang3 = { group = "org.apache.commons", name = "commons-lang3", version = "3.20.0" }
 guava = { group = "com.google.guava", name = "guava", version.ref = "guava" }
 
 # AndroidX
