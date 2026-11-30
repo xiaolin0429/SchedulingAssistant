@@ -42,6 +42,16 @@ android {
     }
 }
 
+// Android Lint resolves its tools separately from the buildscript and the app.
+configurations.matching { it.name == 'androidLintTool' }.configureEach { lintTool ->
+    def bouncycastle = libs.versions.bouncycastle.get()
+    lintTool.dependencyConstraints.add(project.dependencies.constraints.create(libs.guava.get()))
+    ['bcpkix', 'bcprov', 'bcutil'].each { module ->
+        lintTool.dependencyConstraints.add(
+                project.dependencies.constraints.create("org.bouncycastle:${module}-jdk18on:${bouncycastle}"))
+    }
+}
+
 dependencies {
     constraints {
         // Dependencies of Room's Java compiler and Robolectric, respectively.
