@@ -40,7 +40,7 @@
     <string name="schedule_rule_cycle">自定义循环</string>
     <string name="schedule_rule_month">按月指定日</string>
     <string name="schedule_rule_week_hint">分别设置周一至周日，未设置的星期默认休息。</string>
-    <string name="schedule_rule_cycle_hint">每步占一个自然日，按顺序重复；休息也占一步。</string>
+    <string name="schedule_rule_cycle_hint">每个工作日推进一步，按顺序重复；固定休息日不占用循环步骤。</string>
     <string name="schedule_rule_month_hint">在每月指定日期排班，其他日期默认休息。</string>
     <string name="schedule_rule_cycle_count">%1$d 天循环</string>
     <string name="schedule_rule_cycle_steps">循环步骤</string>
@@ -50,8 +50,8 @@
     <string name="schedule_rule_cycle_pick_step">从第几步开始</string>
     <string name="schedule_rule_cycle_anchor">循环起点</string>
     <string name="schedule_rule_cycle_anchor_optional">循环起点（选填）</string>
-    <string name="schedule_rule_cycle_anchor_optional_hint">第 1 步对应的日期；不设置则以应用开始日期为第 1 步。</string>
-    <string name="schedule_rule_anchor_hint">第 1 步固定在 %1$s，跨月按同一起点继续循环。</string>
+    <string name="schedule_rule_cycle_anchor_optional_hint">第 1 步对应的日期；若该日为固定休息日则顺延到下一个工作日。不设置则以应用开始日期为准。</string>
+    <string name="schedule_rule_anchor_hint">第 1 步从 %1$s（或其后的第一个工作日）开始，跨月按同一起点继续循环。</string>
     <string name="schedule_rule_month_days">月指定日</string>
     <string name="schedule_rule_month_day">%1$d 日</string>
     <string name="schedule_rule_month_pick_day">选择每月指定日</string>
@@ -65,7 +65,7 @@
     <string name="schedule_rule_validity_error">有效期结束不能早于开始</string>
     <string name="schedule_rule_validity_no_overlap">应用日期范围与模板有效期没有交集</string>
     <string name="schedule_rule_fixed_rest">固定休息</string>
-    <string name="schedule_rule_fixed_rest_hint">勾选的星期固定排休息，循环仍按自然日推进。</string>
+    <string name="schedule_rule_fixed_rest_hint">勾选的星期固定排休息，不占用循环步骤。</string>
     <string name="schedule_rule_fixed_rest_error">请至少保留一个未勾选的星期几</string>
     <string name="schedule_rule_exceptions">例外日期</string>
     <string name="schedule_rule_exceptions_hint">这些日期的班次和备注不会改变。</string>
