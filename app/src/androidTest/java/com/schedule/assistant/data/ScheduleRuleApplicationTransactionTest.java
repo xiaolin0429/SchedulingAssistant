@@ -386,6 +386,48 @@ public class ScheduleRuleApplicationTransactionTest {
         }
     }
 
+    @Test
+    public void cycleSkipsFixedRestDaysAndKeepsWorkdayPhaseAcrossMonth() {
+        ScheduleRule rule = new ScheduleRule();
+        rule.name = "Four day";
+        rule.kind = ScheduleRule.Kind.CYCLE;
+        rule.cycle = new ArrayList<>(Arrays.asList(day, day, day, night));
+        rule.anchor = FIRST;
+        rule.restDays = new ArrayList<>(Arrays.asList(6, 7));
+        rule.exceptions = new ArrayList<>();
+
+        Preview december = application.preview(rule, LocalDate.parse(FIRST),
+                LocalDate.parse("2026-12-31"), 1);
+        assertEquals(31, december.rows.size());
+        assertEquals(31, application.apply(december, false, null));
+        assertCycle(FIRST, "2026-12-31",
+                day, day, day, night, null, null,
+                day, day, day, night, day, null, null,
+                day, day, night, day, day, null, null,
+                day, night, day, day, day, null, null,
+                night, day, day, day);
+
+        Preview january = application.preview(rule, LocalDate.parse("2027-01-01"),
+                LocalDate.parse("2027-01-10"), 1);
+        assertEquals(10, application.apply(january, false, null));
+        assertCycle("2027-01-01", "2027-01-10",
+                night, null, null, day, day, day, night, day, null, null);
+    }
+
+    private void assertCycle(String from, String to, Long... expectedIds) {
+        List<Shift> rows = dao.getShiftsBetweenSync(from, to);
+        assertEquals(expectedIds.length, rows.size());
+        for (int i = 0; i < expectedIds.length; i++) {
+            Shift row = rows.get(i);
+            assertEquals("row " + i + " on " + row.getDate(),
+                    expectedIds[i] == null ? 0L : expectedIds[i].longValue(),
+                    row.getShiftTypeId());
+            if (expectedIds[i] == null) {
+                assertEquals(ShiftType.REST_DAY, row.getType());
+            }
+        }
+    }
+
     private Preview previewDay(ScheduleRule rule, String date) {
         LocalDate day = LocalDate.parse(date);
         return application.preview(rule, day, day, 1);

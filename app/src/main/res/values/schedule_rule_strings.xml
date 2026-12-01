@@ -40,7 +40,7 @@
     <string name="schedule_rule_cycle">Custom Cycle</string>
     <string name="schedule_rule_month">By Day of Month</string>
     <string name="schedule_rule_week_hint">Set a shift for each day of the week. Unset days default to rest.</string>
-    <string name="schedule_rule_cycle_hint">Repeat the steps in order, one per calendar day. Rest takes one step too.</string>
+    <string name="schedule_rule_cycle_hint">Repeat the steps in order, one step per working day. Fixed rest days are skipped without using a step.</string>
     <string name="schedule_rule_month_hint">Set shifts for specific days of the month. Other days default to rest.</string>
     <string name="schedule_rule_cycle_count">%1$d-day cycle</string>
     <string name="schedule_rule_cycle_steps">Cycle Steps</string>
@@ -50,8 +50,8 @@
     <string name="schedule_rule_cycle_pick_step">Starting Step</string>
     <string name="schedule_rule_cycle_anchor">Cycle Anchor</string>
     <string name="schedule_rule_cycle_anchor_optional">Cycle start (optional)</string>
-    <string name="schedule_rule_cycle_anchor_optional_hint">The date of step 1. If left empty, the application start date is step 1.</string>
-    <string name="schedule_rule_anchor_hint">Step 1 falls on %1$s. The cycle continues from that date.</string>
+    <string name="schedule_rule_cycle_anchor_optional_hint">Step 1 starts on this date, or on the next working day if it is a fixed rest day. If left empty, the application start date is used.</string>
+    <string name="schedule_rule_anchor_hint">Step 1 starts on %1$s (or the next working day). The cycle continues from that date.</string>
     <string name="schedule_rule_month_days">Days of Month</string>
     <string name="schedule_rule_month_day">Day %1$d</string>
     <string name="schedule_rule_month_pick_day">Choose Day of Month</string>
@@ -65,7 +65,7 @@
     <string name="schedule_rule_validity_error">Valid through cannot be before valid from</string>
     <string name="schedule_rule_validity_no_overlap">The selected range is outside the rule’s validity dates</string>
     <string name="schedule_rule_fixed_rest">Fixed Rest Weekdays</string>
-    <string name="schedule_rule_fixed_rest_hint">These weekdays are rest days. The cycle does not pause.</string>
+    <string name="schedule_rule_fixed_rest_hint">These weekdays are always rest and do not use a cycle step.</string>
     <string name="schedule_rule_fixed_rest_error">Leave at least one weekday unselected</string>
     <string name="schedule_rule_exceptions">Exception Dates</string>
     <string name="schedule_rule_exceptions_hint">Shifts and notes on these dates will not change.</string>

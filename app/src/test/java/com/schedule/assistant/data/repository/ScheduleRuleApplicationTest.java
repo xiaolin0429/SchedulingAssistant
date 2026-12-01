@@ -87,24 +87,91 @@ public class ScheduleRuleApplicationTest {
     }
 
     @Test
-    public void applicationStartSetsPhaseBeforeValidityAndSkippedDaysDoNotMoveIt() {
+    public void exceptionAndOutsideValidityDaysConsumeWorkdayStepsButRestDaysDoNot() {
         ScheduleRule rule = rule(ScheduleRule.Kind.CYCLE);
-        rule.cycle.addAll(Arrays.asList(DAY, AFTERNOON, NIGHT, AFTERNOON, DAY, NIGHT));
-        rule.validFrom = "2026-12-02";
+        rule.cycle.addAll(Arrays.asList(DAY, AFTERNOON, NIGHT));
+        rule.validFrom = "2026-12-03";
         rule.validTo = "2026-12-06";
-        rule.restDays.addAll(Arrays.asList(2, 4, 5));
-        rule.exceptions.addAll(Arrays.asList("2026-12-01", "2026-12-03"));
+        rule.restDays.addAll(Arrays.asList(6, 7));
+        rule.exceptions.add("2026-12-05");
 
-        List<Row> rows = calculate(rule, "2026-12-01", "2026-12-07", 2);
+        List<Row> rows = calculate(rule, "2026-12-01", "2026-12-08", 1);
 
         assertEquals(OUTSIDE_VALIDITY, rows.get(0).skipReason);
-        assertEquals(NIGHT, rows.get(1).proposed.getShiftTypeId());
-        assertEquals(EXCEPTION, rows.get(2).skipReason);
-        assertNull(rows.get(2).proposed);
-        assertEquals(REST, rows.get(3).proposed.getShiftTypeId());
-        assertEquals(NIGHT, rows.get(4).proposed.getShiftTypeId());
-        assertEquals(DAY, rows.get(5).proposed.getShiftTypeId());
+        assertEquals(OUTSIDE_VALIDITY, rows.get(1).skipReason);
+        assertEquals(NIGHT, rows.get(2).proposed.getShiftTypeId());
+        assertEquals(DAY, rows.get(3).proposed.getShiftTypeId());
+        assertEquals(EXCEPTION, rows.get(4).skipReason);
+        assertNull(rows.get(4).proposed);
+        assertEquals(REST, rows.get(5).proposed.getShiftTypeId());
         assertEquals(OUTSIDE_VALIDITY, rows.get(6).skipReason);
+        assertEquals(OUTSIDE_VALIDITY, rows.get(7).skipReason);
+    }
+
+    @Test
+    public void fourDayCycleSkipsWeekendRestAndProducesFullDecemberSequence() {
+        ScheduleRule rule = rule(ScheduleRule.Kind.CYCLE);
+        rule.anchor = "2026-12-01";
+        rule.cycle.addAll(Arrays.asList(DAY, DAY, DAY, NIGHT));
+        rule.restDays.addAll(Arrays.asList(6, 7));
+
+        assertIds(calculate(rule, "2026-12-01", "2026-12-31", 1),
+                DAY, DAY, DAY, NIGHT, REST, REST,
+                DAY, DAY, DAY, NIGHT, DAY, REST, REST,
+                DAY, DAY, NIGHT, DAY, DAY, REST, REST,
+                DAY, NIGHT, DAY, DAY, DAY, REST, REST,
+                NIGHT, DAY, DAY, DAY);
+    }
+
+    @Test
+    public void cyclePhaseStaysContinuousAcrossMonthBoundary() {
+        ScheduleRule rule = rule(ScheduleRule.Kind.CYCLE);
+        rule.anchor = "2026-12-01";
+        rule.cycle.addAll(Arrays.asList(DAY, DAY, DAY, NIGHT));
+        rule.restDays.addAll(Arrays.asList(6, 7));
+
+        assertIds(calculate(rule, "2026-12-15", "2026-12-16", 1), DAY, NIGHT);
+        assertIds(calculate(rule, "2027-01-01", "2027-01-10", 1),
+                NIGHT, REST, REST, DAY, DAY, DAY, NIGHT, DAY, REST, REST);
+    }
+
+    @Test
+    public void cycleAnchorOnRestDayStartsNextWorkdayAtFirstStep() {
+        ScheduleRule anchored = rule(ScheduleRule.Kind.CYCLE);
+        anchored.anchor = "2026-12-05";
+        anchored.cycle.addAll(Arrays.asList(DAY, NIGHT));
+        anchored.restDays.addAll(Arrays.asList(6, 7));
+
+        assertIds(calculate(anchored, "2026-12-05", "2026-12-10", 1),
+                REST, REST, DAY, NIGHT, DAY, NIGHT);
+
+        ScheduleRule offset = rule(ScheduleRule.Kind.CYCLE);
+        offset.cycle.addAll(Arrays.asList(DAY, NIGHT));
+        offset.restDays.addAll(Arrays.asList(6, 7));
+
+        assertIds(calculate(offset, "2026-12-05", "2026-12-08", 2),
+                REST, REST, NIGHT, DAY);
+    }
+
+    @Test
+    public void cycleWithOnlyWednesdayRestAdvancesOnEveryOtherWeekday() {
+        ScheduleRule rule = rule(ScheduleRule.Kind.CYCLE);
+        rule.anchor = "2026-12-01";
+        rule.cycle.addAll(Arrays.asList(DAY, NIGHT));
+        rule.restDays.add(3);
+
+        assertIds(calculate(rule, "2026-12-01", "2026-12-08", 1),
+                DAY, REST, NIGHT, DAY, NIGHT, DAY, NIGHT, DAY);
+    }
+
+    @Test
+    public void cycleStepOffsetCountsWorkdaysOnlyWhenNoAnchorIsSet() {
+        ScheduleRule rule = rule(ScheduleRule.Kind.CYCLE);
+        rule.cycle.addAll(Arrays.asList(DAY, DAY, DAY, NIGHT));
+        rule.restDays.addAll(Arrays.asList(6, 7));
+
+        assertIds(calculate(rule, "2026-12-03", "2026-12-10", 3),
+                DAY, NIGHT, REST, REST, DAY, DAY, DAY, NIGHT);
     }
 
     @Test
@@ -271,6 +338,37 @@ public class ScheduleRuleApplicationTest {
         assertEquals(2, rows.size());
         assertEquals("A", rows.get(0).getNote());
         assertEquals("B", rows.get(1).getNote());
+    }
+
+    @Test
+    public void fillAndOverwriteModesDoNotChangeCycleProposals() {
+        ScheduleRule rule = rule(ScheduleRule.Kind.CYCLE);
+        rule.anchor = "2026-12-01";
+        rule.cycle.addAll(Arrays.asList(dayId, dayId, dayId, nightId));
+        rule.restDays.addAll(Arrays.asList(6, 7));
+        insert(shift("2026-12-04", dayId, ShiftType.DAY_SHIFT, "08:00", "18:00"));
+        ScheduleRuleApplication application = new ScheduleRuleApplication(database);
+        LocalDate from = LocalDate.parse("2026-12-01");
+        LocalDate to = LocalDate.parse("2026-12-07");
+
+        Preview preview = application.preview(rule, from, to, 1);
+        assertEquals(CONFLICT, preview.rows.get(3).decision);
+        assertEquals(nightId, preview.rows.get(3).proposed.getShiftTypeId());
+        assertEquals(6, application.apply(preview, false, null));
+        assertEquals(dayId,
+                database.shiftDao().getShiftByDateDirect("2026-12-04").getShiftTypeId());
+        assertEquals(dayId,
+                database.shiftDao().getShiftByDateDirect("2026-12-07").getShiftTypeId());
+
+        Preview again = application.preview(rule, from, to, 1);
+        assertEquals(nightId, again.rows.get(3).proposed.getShiftTypeId());
+        assertEquals(dayId, again.rows.get(0).proposed.getShiftTypeId());
+        assertEquals(0, again.rows.get(4).proposed.getShiftTypeId());
+        assertEquals(1, application.apply(again, true, null));
+        assertEquals(nightId,
+                database.shiftDao().getShiftByDateDirect("2026-12-04").getShiftTypeId());
+        assertEquals(0,
+                database.shiftDao().getShiftByDateDirect("2026-12-05").getShiftTypeId());
     }
 
     @Test

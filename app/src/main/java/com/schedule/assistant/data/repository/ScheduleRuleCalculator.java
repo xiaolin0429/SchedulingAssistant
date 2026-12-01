@@ -138,7 +138,7 @@ final class ScheduleRuleCalculator {
                             id = rule.weekly.get(dayOfWeek);
                             break;
                         case CYCLE:
-                            long elapsed = ChronoUnit.DAYS.between(anchor, date) + stepOffset;
+                            long elapsed = elapsedWorkdays(anchor, date, restDays) + stepOffset;
                             int index = (int) Math.floorMod(elapsed, (long) rule.cycle.size());
                             id = rule.cycle.get(index);
                             break;
@@ -161,6 +161,29 @@ final class ScheduleRuleCalculator {
                 return result;
             }
         }
+    }
+
+    /**
+     * Counts non-rest weekdays in the half-open range [anchor, date); fixed rest days never
+     * consume a cycle step. Dates before the anchor count backwards, so no full walk from the
+     * anchor is needed: whole weeks contribute a constant number of workdays and the remaining
+     * six days at most are checked one by one.
+     */
+    private static long elapsedWorkdays(LocalDate anchor, LocalDate date, Set<Integer> restDays) {
+        long days = ChronoUnit.DAYS.between(anchor, date);
+        if (restDays.isEmpty()) {
+            return days;
+        }
+        long distance = Math.abs(days);
+        long count = distance / 7 * (7 - restDays.size());
+        LocalDate cursor = days > 0 ? anchor : date;
+        for (long i = 0; i < distance % 7; i++) {
+            if (!restDays.contains(cursor.getDayOfWeek().getValue())) {
+                count++;
+            }
+            cursor = cursor.plusDays(1);
+        }
+        return days > 0 ? count : -count;
     }
 
     @Nullable
