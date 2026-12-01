@@ -56,9 +56,11 @@ public interface ShiftDao {
     @Transaction
     default void saveNoteForDate(String date, String note) {
         List<Shift> rows = getShiftsBetweenSync(date, date);
-        if (rows.size() > 1) throw new IllegalStateException("当天有多个班次");
         if (!rows.isEmpty()) {
-            updateNote(rows.get(0).getId(), note);
+            // Duplicate rows are a data anomaly; keep every row in sync instead of failing.
+            for (Shift row : rows) {
+                updateNote(row.getId(), note);
+            }
         } else if (!note.isEmpty()) {
             Shift noteOnly = new Shift(date, ShiftType.NO_SHIFT, "", "");
             noteOnly.setNote(note);

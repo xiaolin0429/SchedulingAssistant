@@ -20,16 +20,13 @@ import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.card.MaterialCardView;
 import com.google.android.material.color.MaterialColors;
-import com.google.android.material.datepicker.MaterialDatePicker;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.schedule.assistant.R;
 import com.schedule.assistant.data.entity.ScheduleRule;
 import com.schedule.assistant.data.entity.ShiftType;
 import com.schedule.assistant.data.entity.ShiftTypeEntity;
+import com.schedule.assistant.ui.dialog.ScheduleDatePickerDialogFragment;
 
-import java.time.Instant;
-import java.time.LocalDate;
-import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -146,31 +143,16 @@ public final class ScheduleRuleUi {
 
     public static void showDatePicker(Fragment owner, String tag, @StringRes int title,
             @Nullable String selected, Consumer<String> onDate) {
-        MaterialDatePicker.Builder<Long> builder = MaterialDatePicker.Builder.datePicker()
-                .setTitleText(title);
-        if (selected != null) {
-            builder.setSelection(LocalDate.parse(selected).atStartOfDay(ZoneOffset.UTC)
-                    .toInstant().toEpochMilli());
-        } else {
-            builder.setSelection(MaterialDatePicker.todayInUtcMilliseconds());
-        }
-        MaterialDatePicker<Long> picker = builder.build();
-        attachDateListener(picker, onDate);
-        picker.show(owner.getChildFragmentManager(), tag);
+        restoreDatePicker(owner, tag, onDate);
+        ScheduleDatePickerDialogFragment.newInstance(title, selected)
+                .show(owner.getChildFragmentManager(), tag);
     }
 
-    @SuppressWarnings("unchecked")
     public static void restoreDatePicker(Fragment owner, String tag, Consumer<String> onDate) {
-        Fragment fragment = owner.getChildFragmentManager().findFragmentByTag(tag);
-        if (fragment instanceof MaterialDatePicker) {
-            attachDateListener((MaterialDatePicker<Long>) fragment, onDate);
-        }
-    }
-
-    private static void attachDateListener(MaterialDatePicker<Long> picker, Consumer<String> onDate) {
-        picker.clearOnPositiveButtonClickListeners();
-        picker.addOnPositiveButtonClickListener(selection -> onDate.accept(
-                Instant.ofEpochMilli(selection).atOffset(ZoneOffset.UTC).toLocalDate().toString()));
+        owner.getChildFragmentManager().setFragmentResultListener(tag, owner, (key, result) -> {
+            String date = result.getString(ScheduleDatePickerDialogFragment.RESULT_DATE);
+            if (date != null) onDate.accept(date);
+        });
     }
 
     public static void expandSheet(BottomSheetDialog dialog) {

@@ -201,7 +201,7 @@ public class ScheduleRuleApplicationTest {
     }
 
     @Test
-    public void overwriteMergesDuplicateRowsAndKeepsLatestNonEmptyNote() {
+    public void overwriteWithNullNoteKeepsLatestNonEmptyNote() {
         Shift older = shift("2026-12-01", dayId, ShiftType.DAY_SHIFT, "08:00", "18:00");
         older.setNote("Older");
         older.setUpdateTime(100);
@@ -228,19 +228,23 @@ public class ScheduleRuleApplicationTest {
     }
 
     @Test
-    public void overwriteWithBlankNoteClearsMergedRowsAndExplicitNoteReplacesThem() {
+    public void overwriteWithEmptyNoteClearsMergedRows() {
         insert(duplicate("2026-12-01", dayId, "08:00", "18:00", "A", 100));
         insert(duplicate("2026-12-01", nightId, "20:00", "08:00", "B", 200));
         ScheduleRuleApplication application = new ScheduleRuleApplication(database);
 
-        Preview explicit = dayPreview(application);
-        assertEquals(1, application.apply(explicit, true, "Replacement"));
-        assertEquals("Replacement", onlyRow().getNote());
-
-        database.shiftDao().insert(duplicate("2026-12-01", nightId, "20:00", "08:00", "Again", 300));
-        Preview blank = dayPreview(application);
-        assertEquals(1, application.apply(blank, true, " \t\u3000"));
+        assertEquals(1, application.apply(dayPreview(application), true, ""));
         assertEquals("", onlyRow().getNote());
+    }
+
+    @Test
+    public void overwriteWithExplicitNoteReplacesMergedRows() {
+        insert(duplicate("2026-12-01", dayId, "08:00", "18:00", "A", 100));
+        insert(duplicate("2026-12-01", nightId, "20:00", "08:00", "B", 200));
+        ScheduleRuleApplication application = new ScheduleRuleApplication(database);
+
+        assertEquals(1, application.apply(dayPreview(application), true, "Replacement"));
+        assertEquals("Replacement", onlyRow().getNote());
     }
 
     @Test

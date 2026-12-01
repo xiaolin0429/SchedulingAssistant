@@ -229,6 +229,9 @@ public class ScheduleRuleEditorDialogFragment extends BottomSheetDialogFragment 
             draft.cycle.add(0L);
             render();
         });
+        dateRow(card, R.id.schedule_cycle_anchor, ANCHOR, R.string.schedule_rule_cycle_anchor_optional,
+                draft.anchor, value -> draft.anchor = value);
+        explain(card, R.string.schedule_rule_cycle_anchor_optional_hint);
         for (int i = 0; i < draft.cycle.size(); i++) {
             int index = i;
             String step = getString(R.string.schedule_rule_cycle_step, i + 1);
@@ -252,8 +255,6 @@ public class ScheduleRuleEditorDialogFragment extends BottomSheetDialogFragment 
                     });
             card.addView(controls);
         }
-        dateRow(card, R.id.schedule_cycle_anchor, ANCHOR, R.string.schedule_rule_cycle_anchor,
-                draft.anchor, value -> draft.anchor = value);
     }
 
     private void renderMonth(LinearLayout card) {

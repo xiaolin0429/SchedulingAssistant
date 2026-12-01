@@ -49,6 +49,8 @@
     <string name="schedule_rule_cycle_step_shift">第 %1$d 步 · %2$s</string>
     <string name="schedule_rule_cycle_pick_step">从第几步开始</string>
     <string name="schedule_rule_cycle_anchor">循环起点</string>
+    <string name="schedule_rule_cycle_anchor_optional">循环起点（选填）</string>
+    <string name="schedule_rule_cycle_anchor_optional_hint">第 1 步对应的日期；不设置则以应用开始日期为第 1 步。</string>
     <string name="schedule_rule_anchor_hint">第 1 步固定在 %1$s，跨月按同一起点继续循环。</string>
     <string name="schedule_rule_month_days">月指定日</string>
     <string name="schedule_rule_month_day">%1$d 日</string>

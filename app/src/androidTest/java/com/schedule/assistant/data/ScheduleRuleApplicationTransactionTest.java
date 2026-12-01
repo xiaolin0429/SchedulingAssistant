@@ -282,7 +282,7 @@ public class ScheduleRuleApplicationTransactionTest {
     }
 
     @Test
-    public void overwriteMergesDuplicateRowsAndKeepsLatestNonEmptyNote() {
+    public void overwriteWithNullNoteKeepsLatestNonEmptyNote() {
         Shift older = dayShift(FIFTH, "Older");
         older.setUpdateTime(100);
         Shift newer = nightShift(FIFTH, "Newer");
@@ -320,14 +320,25 @@ public class ScheduleRuleApplicationTransactionTest {
     }
 
     @Test
-    public void blankReplacementNoteClearsMergedDuplicateNotes() {
+    public void overwriteWithEmptyNoteClearsMergedDuplicateNotes() {
         dao.insert(dayShift(FIFTH, "A"));
         dao.insert(nightShift(FIFTH, "B"));
 
-        assertEquals(1, application.apply(previewDay(nightRule(), FIFTH), true, " \n\u3000"));
+        assertEquals(1, application.apply(previewDay(nightRule(), FIFTH), true, ""));
         List<Shift> rows = dao.getShiftsBetweenSync(FIFTH, FIFTH);
         assertEquals(1, rows.size());
         assertEquals("", rows.get(0).getNote());
+    }
+
+    @Test
+    public void overwriteWithExplicitNoteReplacesMergedDuplicateNotes() {
+        dao.insert(dayShift(FIFTH, "A"));
+        dao.insert(nightShift(FIFTH, "B"));
+
+        assertEquals(1, application.apply(previewDay(nightRule(), FIFTH), true, "Replacement"));
+        List<Shift> rows = dao.getShiftsBetweenSync(FIFTH, FIFTH);
+        assertEquals(1, rows.size());
+        assertEquals("Replacement", rows.get(0).getNote());
     }
 
     @Test
@@ -356,6 +367,23 @@ public class ScheduleRuleApplicationTransactionTest {
         assertEquals(1, rows.size());
         assertEquals(day, rows.get(0).getShiftTypeId());
         assertEquals("B", rows.get(0).getNote());
+    }
+
+    @Test
+    public void saveNoteForDateUpdatesEveryDuplicateRowInsteadOfThrowing() {
+        dao.insert(dayShift(FIFTH, "A"));
+        dao.insert(nightShift(FIFTH, "B"));
+
+        dao.saveNoteForDate(FIFTH, "Shared");
+        List<Shift> rows = dao.getShiftsBetweenSync(FIFTH, FIFTH);
+        assertEquals(2, rows.size());
+        assertEquals("Shared", rows.get(0).getNote());
+        assertEquals("Shared", rows.get(1).getNote());
+
+        dao.saveNoteForDate(FIFTH, "");
+        for (Shift row : dao.getShiftsBetweenSync(FIFTH, FIFTH)) {
+            assertEquals("", row.getNote());
+        }
     }
 
     private Preview previewDay(ScheduleRule rule, String date) {

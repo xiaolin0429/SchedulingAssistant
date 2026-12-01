@@ -11,6 +11,7 @@ import android.text.Spanned;
 import android.text.style.ForegroundColorSpan;
 import android.text.style.RelativeSizeSpan;
 import android.text.style.StyleSpan;
+import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -281,13 +282,14 @@ public class AutoScheduleDialogFragment extends BottomSheetDialogFragment {
                 label, value));
         int surface = MaterialColors.getColor(button, com.google.android.material.R.attr.colorSurface);
         int onSurface = MaterialColors.getColor(button, com.google.android.material.R.attr.colorOnSurface);
-        styled.setSpan(new RelativeSizeSpan(.85f), 0, label.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        styled.setSpan(new RelativeSizeSpan(.75f), 0, label.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         styled.setSpan(new ForegroundColorSpan(MaterialColors.layer(surface, onSurface, .74f)),
                 0, label.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         if (date != null) {
             int offset = styled.length() - value.length();
             styled.setSpan(new StyleSpan(Typeface.BOLD), offset, styled.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
+        button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         button.setSingleLine(false);
         button.setMaxLines(2);
         button.setText(styled);
