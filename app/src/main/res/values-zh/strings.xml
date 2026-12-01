@@ -56,6 +56,10 @@
     <string name="add_note">添加备注</string>
     <string name="start_schedule">开始排班</string>
     <string name="next_shift">下一班次</string>
+    <string name="delete_shift_schedule">删除排班</string>
+    <string name="delete_shift_confirm_message">确定删除 %1$s 当天的所有班次和备注吗？此操作不可恢复。</string>
+    <string name="shift_deleted">已删除当天排班</string>
+    <string name="delete_shift_failed">删除排班失败，请重试</string>
     <string name="select_shift_type">选择班次类型</string>
 
     <string name="note_input_description">输入备注内容</string>
@@ -175,6 +179,14 @@
 
     <string name="settings">设置</string>
     <string name="theme_settings">主题设置</string>
+    <string name="display_settings">显示</string>
+    <string name="date_font_size">日期字号</string>
+    <string name="date_font_small">小</string>
+    <string name="date_font_standard">标准</string>
+    <string name="date_font_large">大</string>
+    <string name="date_font_extra_large">特大</string>
+    <string name="date_font_preview_label">预览</string>
+    <string name="date_font_preview_sample">12月1日</string>
     <string name="language_settings">语言设置</string>
     <string name="theme_follow_system">跟随系统</string>
     <string name="theme_light">浅色主题</string>

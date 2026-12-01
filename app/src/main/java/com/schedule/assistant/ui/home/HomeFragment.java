@@ -23,6 +23,7 @@ import androidx.navigation.Navigation;
 
 import com.kizitonwose.calendarview.model.CalendarDay;
 import com.schedule.assistant.R;
+import com.schedule.assistant.SchedulingAssistantApp;
 import com.schedule.assistant.databinding.FragmentHomeBinding;
 import com.schedule.assistant.data.entity.Shift;
 import com.schedule.assistant.data.entity.ShiftType;
@@ -31,6 +32,7 @@ import com.schedule.assistant.ui.calendar.CalendarDayBinder;
 import com.schedule.assistant.ui.calendar.CalendarHeaderBinder;
 import com.schedule.assistant.ui.dialog.NoteDialogFragment;
 import com.schedule.assistant.ui.dialog.OverwriteNoteConfirmationDialog;
+import com.schedule.assistant.util.DateFontScale;
 
 import java.time.DayOfWeek;
 import java.time.LocalDate;
@@ -50,6 +52,7 @@ public class HomeFragment extends Fragment implements CalendarDayBinder.OnDayCli
     private SimpleDateFormat yearMonthFormat; // 添加日期格式化器
     private final DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyy-MM-dd");
     private CalendarDayBinder calendarDayBinder;
+    private CalendarHeaderBinder calendarHeaderBinder;
 
     /**
      * 更新日期格式化器
@@ -98,6 +101,7 @@ public class HomeFragment extends Fragment implements CalendarDayBinder.OnDayCli
         setupCalendarView();
         setupButtons();
         observeViewModel();
+        observeDateFontSize();
     }
 
     private void setupCalendarView() {
@@ -106,7 +110,8 @@ public class HomeFragment extends Fragment implements CalendarDayBinder.OnDayCli
         binding.calendarView.setDayBinder(calendarDayBinder);
         // 设置CalendarView对象
         calendarDayBinder.setCalendarView(binding.calendarView);
-        binding.calendarView.setMonthHeaderBinder(new CalendarHeaderBinder(requireContext()));
+        calendarHeaderBinder = new CalendarHeaderBinder(requireContext());
+        binding.calendarView.setMonthHeaderBinder(calendarHeaderBinder);
 
         // 设置日历范围
         YearMonth currentMonth = YearMonth.now();
@@ -184,6 +189,40 @@ public class HomeFragment extends Fragment implements CalendarDayBinder.OnDayCli
         binding.nextShiftButton.setOnClickListener(v -> {
             // TODO: 实现第二班次功能
         });
+
+        binding.deleteShiftButton.setEnabled(false);
+        binding.deleteShiftButton.setOnClickListener(v -> confirmDeleteShift());
+    }
+
+    private void confirmDeleteShift() {
+        LocalDate date = selectedDate;
+        if (date == null) {
+            Toast.makeText(requireContext(), R.string.please_select_date, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (viewModel.getSelectedShift().getValue() == null) {
+            Toast.makeText(requireContext(), R.string.no_shift_today, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        new AlertDialog.Builder(requireContext())
+                .setTitle(R.string.delete_shift_schedule)
+                .setMessage(getString(R.string.delete_shift_confirm_message, date.format(formatter)))
+                .setPositiveButton(R.string.delete, (dialog, which) -> viewModel.deleteShiftsByDate(date))
+                .setNegativeButton(R.string.cancel, null)
+                .show();
+    }
+
+    private void observeDateFontSize() {
+        ((SchedulingAssistantApp) requireActivity().getApplication())
+                .getDateFontSizeLiveData().observe(getViewLifecycleOwner(), size -> {
+                    int index = DateFontScale.clamp(size);
+                    calendarDayBinder.setDateFontSize(index);
+                    calendarHeaderBinder.setDateFontSize(index);
+                    binding.calendarView.notifyCalendarChanged();
+                    if (selectedDate != null) {
+                        binding.calendarView.notifyDateChanged(selectedDate);
+                    }
+                });
     }
 
     private void observeViewModel() {
@@ -226,6 +265,12 @@ public class HomeFragment extends Fragment implements CalendarDayBinder.OnDayCli
         viewModel.getErrorMessage().observe(getViewLifecycleOwner(), errorMessage -> {
             if (errorMessage != null && !errorMessage.isEmpty()) {
                 Toast.makeText(requireContext(), errorMessage, Toast.LENGTH_SHORT).show();
+            }
+        });
+
+        viewModel.getStatusMessage().observe(getViewLifecycleOwner(), message -> {
+            if (message != null) {
+                Toast.makeText(requireContext(), message, Toast.LENGTH_SHORT).show();
             }
         });
     }
@@ -386,6 +431,7 @@ public class HomeFragment extends Fragment implements CalendarDayBinder.OnDayCli
     }
 
     private void updateTodayShiftInfo(Shift shift) {
+        binding.deleteShiftButton.setEnabled(shift != null);
         if (shift != null) {
             binding.shiftInfoLayout.setVisibility(View.VISIBLE);
             binding.noShiftText.setVisibility(View.GONE);

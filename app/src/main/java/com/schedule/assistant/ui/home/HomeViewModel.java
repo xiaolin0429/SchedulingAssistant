@@ -6,6 +6,7 @@ import androidx.lifecycle.AndroidViewModel;
 import androidx.lifecycle.LiveData;
 import androidx.lifecycle.MutableLiveData;
 import androidx.lifecycle.Observer;
+import com.schedule.assistant.R;
 import com.schedule.assistant.data.entity.Shift;
 import com.schedule.assistant.data.entity.ShiftTypeEntity;
 import com.schedule.assistant.data.repository.ShiftRepository;
@@ -24,6 +25,7 @@ public class HomeViewModel extends AndroidViewModel {
     private final MutableLiveData<String> errorMessage = new MutableLiveData<>();
     private final MutableLiveData<Shift> selectedShift = new MutableLiveData<>();
     private final MutableLiveData<List<Shift>> monthShifts = new MutableLiveData<>();
+    private final MutableLiveData<Integer> statusMessage = new MutableLiveData<>();
     private LiveData<Shift> currentShiftLiveData;
     private LiveData<List<Shift>> currentMonthShiftsLiveData;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
@@ -159,6 +161,33 @@ public class HomeViewModel extends AndroidViewModel {
 
     public LiveData<List<Shift>> getMonthShifts() {
         return monthShifts;
+    }
+
+    public LiveData<Integer> getStatusMessage() {
+        return statusMessage;
+    }
+
+    public void deleteShiftsByDate(@Nullable LocalDate date) {
+        if (date == null) return;
+        shiftRepository.deleteByDate(date.format(dateFormatter), new ShiftRepository.RepositoryCallback() {
+            @Override
+            public void onSuccess() {
+                mainHandler.post(() -> {
+                    try {
+                        isRefreshing = true;
+                        refreshAllData(date);
+                    } finally {
+                        isRefreshing = false;
+                    }
+                    statusMessage.setValue(R.string.shift_deleted);
+                });
+            }
+
+            @Override
+            public void onError(String error) {
+                mainHandler.post(() -> statusMessage.setValue(R.string.delete_shift_failed));
+            }
+        });
     }
 
     public LiveData<List<ShiftTypeEntity>> getAllShiftTypes() {

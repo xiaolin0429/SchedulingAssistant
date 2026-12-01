@@ -34,6 +34,10 @@ public class UserSettings {
     @SerializedName(value = "f", alternate = "syncSystemAlarm")
     private boolean syncSystemAlarm;
 
+    // 日期字号档位：0-小，1-标准，2-大，3-特大
+    @SerializedName(value = "g", alternate = "dateFontSize")
+    private int dateFontSize;
+
     public UserSettings() {
         // 默认设置
         this.themeMode = 0;
@@ -41,6 +45,7 @@ public class UserSettings {
         this.notificationEnabled = true;
         this.notificationAdvanceTime = 30;
         this.syncSystemAlarm = false; // 默认开启不系统闹钟同步
+        this.dateFontSize = 1;
     }
 
     // Getters and Setters
@@ -90,5 +95,13 @@ public class UserSettings {
 
     public void setSyncSystemAlarm(boolean syncSystemAlarm) {
         this.syncSystemAlarm = syncSystemAlarm;
+    }
+
+    public int getDateFontSize() {
+        return dateFontSize;
+    }
+
+    public void setDateFontSize(int dateFontSize) {
+        this.dateFontSize = dateFontSize;
     }
 }

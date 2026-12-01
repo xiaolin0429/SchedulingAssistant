@@ -2,6 +2,7 @@ package com.schedule.assistant.data;
 
 import static com.schedule.assistant.data.repository.ScheduleRuleApplication.Decision.ADD;
 import static com.schedule.assistant.data.repository.ScheduleRuleApplication.Decision.CONFLICT;
+import static com.schedule.assistant.data.repository.ScheduleRuleApplication.Decision.SKIP;
 import static com.schedule.assistant.data.repository.ScheduleRuleApplication.Decision.UNCHANGED;
 import static com.schedule.assistant.data.repository.ScheduleRuleApplication.SkipReason.MULTIPLE_SHIFTS;
 import static org.junit.Assert.assertEquals;
@@ -108,7 +109,7 @@ public class ScheduleRuleApplicationTransactionTest {
     }
 
     @Test
-    public void overwriteReplacesOnlyConflictsAndSkipsDuplicateDatesAndExceptions() {
+    public void overwriteReplacesConflictsMergesDuplicatesAndSkipsExceptions() {
         dao.insert(dayShift(FIRST, "Replace"));
         dao.insert(dayShift(SECOND, "Exception"));
         Shift onlyNote = new Shift(THIRD, ShiftType.NO_SHIFT);
@@ -128,16 +129,21 @@ public class ScheduleRuleApplicationTransactionTest {
 
         Preview preview = preview(rule, SIXTH);
         assertEquals(MULTIPLE_SHIFTS, preview.rows.get(4).skipReason);
-        assertEquals(3, application.apply(preview, true, "Replacement"));
+        assertEquals(4, application.apply(preview, true, "Replacement"));
 
         assertEquals(firstId, dao.getShiftByDateDirect(FIRST).getId());
         assertEquals(night, dao.getShiftByDateDirect(FIRST).getShiftTypeId());
         assertEquals("Replacement", dao.getShiftByDateDirect(FIRST).getNote());
         assertEquals("Note-only", dao.getShiftByDateDirect(THIRD).getNote());
         assertNull(dao.getShiftByDateDirect(SIXTH).getNote());
+        List<Shift> merged = dao.getShiftsBetweenSync(FIFTH, FIFTH);
+        assertEquals(1, merged.size());
+        assertEquals(night, merged.get(0).getShiftTypeId());
+        assertEquals("Replacement", merged.get(0).getNote());
         List<Shift> after = dao.getAllShiftsSync();
         for (Shift shift : before) {
-            if (!FIRST.equals(shift.getDate()) && !THIRD.equals(shift.getDate())) {
+            if (!FIRST.equals(shift.getDate()) && !THIRD.equals(shift.getDate())
+                    && !FIFTH.equals(shift.getDate())) {
                 assertTrue(shift.getDate(), after.contains(shift));
             }
         }
@@ -273,6 +279,116 @@ public class ScheduleRuleApplicationTransactionTest {
         assertTrue(error.getMessage(), error.getMessage().contains("rule_first_write_seen"));
         assertEquals(before, dao.getShiftByDateDirect(FIRST));
         assertNull(dao.getShiftByDateDirect(SECOND));
+    }
+
+    @Test
+    public void overwriteWithNullNoteKeepsLatestNonEmptyNote() {
+        Shift older = dayShift(FIFTH, "Older");
+        older.setUpdateTime(100);
+        Shift newer = nightShift(FIFTH, "Newer");
+        newer.setUpdateTime(200);
+        Shift latestEmpty = dayShift(FIFTH, "");
+        latestEmpty.setUpdateTime(300);
+        dao.insert(older);
+        dao.insert(newer);
+        dao.insert(latestEmpty);
+
+        Preview preview = previewDay(nightRule(), FIFTH);
+        assertEquals(SKIP, preview.rows.get(0).decision);
+        assertEquals(MULTIPLE_SHIFTS, preview.rows.get(0).skipReason);
+        assertEquals(night, preview.rows.get(0).proposed.getShiftTypeId());
+
+        assertEquals(1, application.apply(preview, true, null));
+        List<Shift> rows = dao.getShiftsBetweenSync(FIFTH, FIFTH);
+        assertEquals(1, rows.size());
+        assertEquals(night, rows.get(0).getShiftTypeId());
+        assertEquals("Newer", rows.get(0).getNote());
+    }
+
+    @Test
+    public void fillModeLeavesDuplicateRowsUntouched() {
+        dao.insert(dayShift(FIFTH, "A"));
+        dao.insert(nightShift(FIFTH, "B"));
+
+        Preview preview = previewDay(nightRule(), FIFTH);
+        assertEquals(SKIP, preview.rows.get(0).decision);
+        assertEquals(0, application.apply(preview, false, "Ignored"));
+        List<Shift> rows = dao.getShiftsBetweenSync(FIFTH, FIFTH);
+        assertEquals(2, rows.size());
+        assertEquals("A", rows.get(0).getNote());
+        assertEquals("B", rows.get(1).getNote());
+    }
+
+    @Test
+    public void overwriteWithEmptyNoteClearsMergedDuplicateNotes() {
+        dao.insert(dayShift(FIFTH, "A"));
+        dao.insert(nightShift(FIFTH, "B"));
+
+        assertEquals(1, application.apply(previewDay(nightRule(), FIFTH), true, ""));
+        List<Shift> rows = dao.getShiftsBetweenSync(FIFTH, FIFTH);
+        assertEquals(1, rows.size());
+        assertEquals("", rows.get(0).getNote());
+    }
+
+    @Test
+    public void overwriteWithExplicitNoteReplacesMergedDuplicateNotes() {
+        dao.insert(dayShift(FIFTH, "A"));
+        dao.insert(nightShift(FIFTH, "B"));
+
+        assertEquals(1, application.apply(previewDay(nightRule(), FIFTH), true, "Replacement"));
+        List<Shift> rows = dao.getShiftsBetweenSync(FIFTH, FIFTH);
+        assertEquals(1, rows.size());
+        assertEquals("Replacement", rows.get(0).getNote());
+    }
+
+    @Test
+    public void failedMergeInsertRestoresDeletedDuplicateRows() {
+        dao.insert(dayShift(FIFTH, "A"));
+        dao.insert(nightShift(FIFTH, "B"));
+        List<Shift> before = dao.getShiftsBetweenSync(FIFTH, FIFTH);
+        Preview preview = previewDay(nightRule(), FIFTH);
+        database.getOpenHelper().getWritableDatabase().execSQL(
+                "CREATE TRIGGER rule_abort_merge BEFORE INSERT ON shifts WHEN NEW.date = '"
+                        + FIFTH + "' BEGIN SELECT RAISE(ABORT, 'rule_merge_aborted'); END");
+
+        SQLiteConstraintException error = assertThrows(SQLiteConstraintException.class,
+                () -> application.apply(preview, true, null));
+        assertTrue(error.getMessage(), error.getMessage().contains("rule_merge_aborted"));
+        assertEquals(before, dao.getShiftsBetweenSync(FIFTH, FIFTH));
+    }
+
+    @Test
+    public void manualReplaceMergesDuplicateRowsInsteadOfThrowing() {
+        dao.insert(dayShift(FIFTH, "A"));
+        dao.insert(nightShift(FIFTH, "B"));
+
+        dao.replaceShiftsAtomically(List.of(dayShift(FIFTH, null)), null);
+        List<Shift> rows = dao.getShiftsBetweenSync(FIFTH, FIFTH);
+        assertEquals(1, rows.size());
+        assertEquals(day, rows.get(0).getShiftTypeId());
+        assertEquals("B", rows.get(0).getNote());
+    }
+
+    @Test
+    public void saveNoteForDateUpdatesEveryDuplicateRowInsteadOfThrowing() {
+        dao.insert(dayShift(FIFTH, "A"));
+        dao.insert(nightShift(FIFTH, "B"));
+
+        dao.saveNoteForDate(FIFTH, "Shared");
+        List<Shift> rows = dao.getShiftsBetweenSync(FIFTH, FIFTH);
+        assertEquals(2, rows.size());
+        assertEquals("Shared", rows.get(0).getNote());
+        assertEquals("Shared", rows.get(1).getNote());
+
+        dao.saveNoteForDate(FIFTH, "");
+        for (Shift row : dao.getShiftsBetweenSync(FIFTH, FIFTH)) {
+            assertEquals("", row.getNote());
+        }
+    }
+
+    private Preview previewDay(ScheduleRule rule, String date) {
+        LocalDate day = LocalDate.parse(date);
+        return application.preview(rule, day, day, 1);
     }
 
     private Preview preview(ScheduleRule rule, String to) {

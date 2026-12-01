@@ -279,6 +279,19 @@
                         android:autoSizeMinTextSize="8sp"
                         android:autoSizeMaxTextSize="14sp"
                         android:autoSizeStepGranularity="1sp" />
+
+                    <Button
+                        android:id="@+id/deleteShiftButton"
+                        style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                        android:layout_width="0dp"
+                        android:layout_height="48dp"
+                        android:layout_marginStart="8dp"
+                        android:layout_weight="1"
+                        android:text="@string/delete_shift_schedule"
+                        android:autoSizeTextType="uniform"
+                        android:autoSizeMinTextSize="8sp"
+                        android:autoSizeMaxTextSize="14sp"
+                        android:autoSizeStepGranularity="1sp" />
                 </LinearLayout>
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>

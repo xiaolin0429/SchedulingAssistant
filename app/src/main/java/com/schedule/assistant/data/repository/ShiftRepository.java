@@ -173,6 +173,26 @@ public class ShiftRepository {
         });
     }
 
+    public void deleteByDate(String date, RepositoryCallback callback) {
+        executorService.execute(() -> {
+            try {
+                shiftDao.deleteByDate(date);
+                new Handler(Looper.getMainLooper()).post(() -> {
+                    if (callback != null) {
+                        callback.onSuccess();
+                    }
+                });
+            } catch (Exception e) {
+                Log.e(TAG, "Error deleting shifts by date", e);
+                new Handler(Looper.getMainLooper()).post(() -> {
+                    if (callback != null) {
+                        callback.onError("error_delete_failed");
+                    }
+                });
+            }
+        });
+    }
+
     public void saveNoteForDate(String date, String note, RepositoryCallback callback) {
         Handler main = new Handler(Looper.getMainLooper());
         executorService.execute(() -> {

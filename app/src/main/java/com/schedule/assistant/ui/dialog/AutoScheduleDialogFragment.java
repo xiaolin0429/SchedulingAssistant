@@ -11,6 +11,7 @@ import android.text.Spanned;
 import android.text.style.ForegroundColorSpan;
 import android.text.style.RelativeSizeSpan;
 import android.text.style.StyleSpan;
+import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -34,6 +35,7 @@ import com.google.android.material.color.MaterialColors;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.radiobutton.MaterialRadioButton;
 import com.schedule.assistant.R;
+import com.schedule.assistant.SchedulingAssistantApp;
 import com.schedule.assistant.data.entity.ScheduleRule;
 import com.schedule.assistant.data.entity.Shift;
 import com.schedule.assistant.data.entity.ShiftTypeEntity;
@@ -42,6 +44,7 @@ import com.schedule.assistant.data.repository.ScheduleRuleApplication.Row;
 import com.schedule.assistant.data.repository.ScheduleRuleApplication.SkipReason;
 import com.schedule.assistant.databinding.DialogAutoScheduleBinding;
 import com.schedule.assistant.ui.schedule.ScheduleRuleEditorDialogFragment;
+import com.schedule.assistant.util.DateFontScale;
 import com.schedule.assistant.viewmodel.AutoScheduleViewModel;
 import com.schedule.assistant.viewmodel.AutoScheduleViewModel.State;
 
@@ -63,6 +66,7 @@ public class AutoScheduleDialogFragment extends BottomSheetDialogFragment {
     private ScheduleAdapter adapter;
     private State state;
     private PreviewSummary summary;
+    private int dateFontSize = DateFontScale.DEFAULT;
 
     public static AutoScheduleDialogFragment forTemplate(long id) {
         AutoScheduleDialogFragment fragment = new AutoScheduleDialogFragment();
@@ -86,6 +90,11 @@ public class AutoScheduleDialogFragment extends BottomSheetDialogFragment {
         binding.schedulePreviewList.setLayoutManager(new LinearLayoutManager(view.getContext()));
         adapter = new ScheduleAdapter();
         binding.schedulePreviewList.setAdapter(adapter);
+        dateFontSize = SchedulingAssistantApp.getDateFontSize();
+        SchedulingAssistantApp.getDateFontSizeLiveData().observe(getViewLifecycleOwner(), size -> {
+            dateFontSize = DateFontScale.clamp(size);
+            if (adapter != null) adapter.notifyDataSetChanged();
+        });
         binding.previewButton.setOnClickListener(v -> viewModel.preview());
         binding.confirmButton.setOnClickListener(v -> confirm());
         binding.cancelButton.setOnClickListener(v -> dismiss());
@@ -281,13 +290,19 @@ public class AutoScheduleDialogFragment extends BottomSheetDialogFragment {
                 label, value));
         int surface = MaterialColors.getColor(button, com.google.android.material.R.attr.colorSurface);
         int onSurface = MaterialColors.getColor(button, com.google.android.material.R.attr.colorOnSurface);
-        styled.setSpan(new RelativeSizeSpan(.85f), 0, label.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        float valueSize = DateFontScale.scaledSp(button.getContext(),
+                DateFontScale.DATE_VALUE_BASE, dateFontSize, DateFontScale.DATE_VALUE_CAP);
+        float labelSize = DateFontScale.scaledSp(button.getContext(),
+                DateFontScale.DATE_LABEL_BASE, dateFontSize, DateFontScale.DATE_LABEL_CAP);
+        styled.setSpan(new RelativeSizeSpan(labelSize / valueSize), 0, label.length(),
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         styled.setSpan(new ForegroundColorSpan(MaterialColors.layer(surface, onSurface, .74f)),
                 0, label.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         if (date != null) {
             int offset = styled.length() - value.length();
             styled.setSpan(new StyleSpan(Typeface.BOLD), offset, styled.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
+        button.setTextSize(TypedValue.COMPLEX_UNIT_DIP, valueSize);
         button.setSingleLine(false);
         button.setMaxLines(2);
         button.setText(styled);
@@ -374,7 +389,7 @@ public class AutoScheduleDialogFragment extends BottomSheetDialogFragment {
         card.setId(R.id.preview_calendar);
         card.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
         card.addView(heading(context, R.string.schedule_rule_preview_title));
-        if (!summary.conflicts.isEmpty()) {
+        if (!summary.conflicts.isEmpty() || !summary.multiple.isEmpty()) {
             RadioGroup modes = new RadioGroup(context);
             modes.setOrientation(LinearLayout.VERTICAL);
             conflictOption(modes, R.id.schedule_fill_only, R.string.schedule_rule_fill);
@@ -384,8 +399,9 @@ public class AutoScheduleDialogFragment extends BottomSheetDialogFragment {
                     viewModel.setOverwrite(id == R.id.schedule_overwrite_conflicts));
             card.addView(modes);
         }
-        int overwritten = state.overwrite ? summary.conflicts.size() : 0;
-        int kept = state.overwrite ? 0 : summary.conflicts.size();
+        int overwriteDays = summary.overwriteCount();
+        int overwritten = state.overwrite ? overwriteDays : 0;
+        int kept = state.overwrite ? 0 : overwriteDays;
         TextView counts = text(context, getString(R.string.schedule_rule_preview_counts,
                 state.preview.rows.size(), summary.added, kept, overwritten, summary.unchanged, summary.skipped), BODY);
         counts.setId(R.id.schedule_preview_counts);
@@ -436,7 +452,9 @@ public class AutoScheduleDialogFragment extends BottomSheetDialogFragment {
         } else {
             existing = describeShift(row.existing);
         }
-        String proposed = row.skipReason == null ? describeShift(row.proposed) : getString(skipLabel(row.skipReason));
+        String proposed = row.skipReason == null
+                || (row.skipReason == SkipReason.MULTIPLE_SHIFTS && state.overwrite)
+                        ? describeShift(row.proposed) : getString(skipLabel(row.skipReason));
         TextView detail = text(context, getString(R.string.schedule_rule_preview_row, existing, proposed), BODY);
         detail.setId(R.id.schedule_preview_shifts);
         card.addView(detail);
@@ -451,7 +469,9 @@ public class AutoScheduleDialogFragment extends BottomSheetDialogFragment {
             case ADD: return R.string.schedule_rule_status_add;
             case CONFLICT: return state.overwrite ? R.string.schedule_rule_status_overwrite : R.string.schedule_rule_status_keep;
             case UNCHANGED: return R.string.schedule_rule_status_unchanged;
-            default: return R.string.schedule_rule_status_skip;
+            default:
+                return state.overwrite && row.skipReason == SkipReason.MULTIPLE_SHIFTS
+                        ? R.string.schedule_rule_status_overwrite : R.string.schedule_rule_status_skip;
         }
     }
 
@@ -485,13 +505,16 @@ public class AutoScheduleDialogFragment extends BottomSheetDialogFragment {
     private void confirm() {
         if (state == null || !state.canConfirm || state.preview == null || summary == null) return;
         Preview expected = state.preview;
-        if (!state.overwrite || summary.conflicts.isEmpty()) {
+        if (!state.overwrite || summary.overwriteCount() == 0) {
             viewModel.apply(expected, false, null);
             return;
         }
         LocalDate today = LocalDate.now();
+        List<LocalDate> targets = new ArrayList<>(summary.conflicts);
+        targets.addAll(summary.multiple);
+        Collections.sort(targets);
         List<String> dates = new ArrayList<>();
-        for (LocalDate date : summary.conflicts) {
+        for (LocalDate date : targets) {
             dates.add(date.isBefore(today) ? getString(R.string.schedule_rule_history_date, date) : date.toString());
         }
         String message = getString(R.string.schedule_rule_overwrite_details, dates.size(),
@@ -550,6 +573,7 @@ public class AutoScheduleDialogFragment extends BottomSheetDialogFragment {
 
     private static final class PreviewSummary {
         final List<LocalDate> conflicts = new ArrayList<>();
+        final List<LocalDate> multiple = new ArrayList<>();
         int added;
         int unchanged;
         int skipped;
@@ -560,14 +584,22 @@ public class AutoScheduleDialogFragment extends BottomSheetDialogFragment {
                     case ADD: added++; break;
                     case CONFLICT: conflicts.add(row.date); break;
                     case UNCHANGED: unchanged++; break;
-                    case SKIP: skipped++; break;
+                    case SKIP:
+                        if (row.skipReason == SkipReason.MULTIPLE_SHIFTS) multiple.add(row.date);
+                        else skipped++;
+                        break;
                 }
             }
+        }
+
+        int overwriteCount() {
+            return conflicts.size() + multiple.size();
         }
 
         int historyCount(LocalDate today) {
             int count = 0;
             for (LocalDate date : conflicts) if (date.isBefore(today)) count++;
+            for (LocalDate date : multiple) if (date.isBefore(today)) count++;
             return count;
         }
     }

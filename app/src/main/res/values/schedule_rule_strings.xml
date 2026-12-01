@@ -49,6 +49,8 @@
     <string name="schedule_rule_cycle_step_shift">Step %1$d · %2$s</string>
     <string name="schedule_rule_cycle_pick_step">Starting Step</string>
     <string name="schedule_rule_cycle_anchor">Cycle Anchor</string>
+    <string name="schedule_rule_cycle_anchor_optional">Cycle start (optional)</string>
+    <string name="schedule_rule_cycle_anchor_optional_hint">The date of step 1. If left empty, the application start date is step 1.</string>
     <string name="schedule_rule_anchor_hint">Step 1 falls on %1$s. The cycle continues from that date.</string>
     <string name="schedule_rule_month_days">Days of Month</string>
     <string name="schedule_rule_month_day">Day %1$d</string>

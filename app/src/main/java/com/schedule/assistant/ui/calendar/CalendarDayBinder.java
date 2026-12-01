@@ -12,6 +12,7 @@ import com.kizitonwose.calendarview.ui.ViewContainer;
 import com.kizitonwose.calendarview.ui.DayBinder;
 import com.schedule.assistant.R;
 import com.schedule.assistant.data.entity.Shift;
+import com.schedule.assistant.util.DateFontScale;
 import java.time.LocalDate;
 import java.util.HashMap;
 import java.util.Map;
@@ -26,6 +27,7 @@ public class CalendarDayBinder implements DayBinder<CalendarDayBinder.DayViewCon
     private CalendarView calendarView;
     private final HomeViewModel viewModel;
     private final LifecycleOwner lifecycleOwner;
+    private int dateFontSize = DateFontScale.DEFAULT;
 
     public CalendarDayBinder(OnDayClickListener listener, HomeViewModel viewModel, LifecycleOwner lifecycleOwner) {
         this.listener = listener;
@@ -35,6 +37,14 @@ public class CalendarDayBinder implements DayBinder<CalendarDayBinder.DayViewCon
 
     public void setCalendarView(CalendarView calendarView) {
         this.calendarView = calendarView;
+    }
+
+    public void setDateFontSize(int size) {
+        this.dateFontSize = DateFontScale.clamp(size);
+    }
+
+    private static int dp(View view, int value) {
+        return Math.round(value * view.getResources().getDisplayMetrics().density);
     }
 
     @NonNull
@@ -50,21 +60,32 @@ public class CalendarDayBinder implements DayBinder<CalendarDayBinder.DayViewCon
         TextView shiftText = container.shiftText;
 
         dayText.setText(String.valueOf(day.getDate().getDayOfMonth()));
+        DateFontScale.apply(dayText, DateFontScale.DAY_BASE, dateFontSize, DateFontScale.DAY_CAP);
+        DateFontScale.apply(shiftText, DateFontScale.SHIFT_BASE, dateFontSize,
+                DateFontScale.SHIFT_CAP);
 
         if (day.getOwner() == DayOwner.THIS_MONTH) {
             dayText.setVisibility(View.VISIBLE);
             shiftText.setVisibility(View.VISIBLE);
+            int normalMin = dp(container.itemView, 28);
+            int selectedMin = dp(container.itemView, 32);
 
             // 设置选中状态的背景和文字颜色
             if (day.getDate().equals(selectedDate)) {
+                dayText.setMinWidth(selectedMin);
+                dayText.setMinHeight(selectedMin);
                 dayText.setBackgroundResource(R.drawable.selected_day_background);
                 dayText.setTextColor(container.itemView.getContext().getColor(R.color.white));
                 dayText.setTypeface(null, Typeface.BOLD);
             } else if (day.getDate().equals(LocalDate.now())) {
+                dayText.setMinWidth(normalMin);
+                dayText.setMinHeight(normalMin);
                 dayText.setBackgroundResource(0);
                 dayText.setTextColor(container.itemView.getContext().getColor(R.color.day_shift_color));
                 dayText.setTypeface(null, Typeface.BOLD);
             } else {
+                dayText.setMinWidth(normalMin);
+                dayText.setMinHeight(normalMin);
                 dayText.setBackgroundResource(0);
                 int[] attrs = new int[] { android.R.attr.textColorPrimary };
                 try (android.content.res.TypedArray ta = container.itemView.getContext()

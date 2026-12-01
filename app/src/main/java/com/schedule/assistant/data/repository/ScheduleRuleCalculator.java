@@ -127,7 +127,7 @@ final class ScheduleRuleCalculator {
             List<Shift> matches = existingByDate.getOrDefault(dateKey, Collections.emptyList());
             Shift current = matches.size() == 1 ? matches.get(0) : null;
             SkipReason reason = skipReason(date, validFrom, validTo, exceptions, matches.size());
-            if (reason != null) {
+            if (reason == SkipReason.OUTSIDE_VALIDITY || reason == SkipReason.EXCEPTION) {
                 result.rows.add(new Row(date, current, null, Decision.SKIP, reason));
             } else {
                 int dayOfWeek = date.getDayOfWeek().getValue();
@@ -150,10 +150,12 @@ final class ScheduleRuleCalculator {
                 ShiftTypeEntity target = id == null || id == 0 ? rest : types.get(id);
                 rememberType(result, target);
                 Shift proposed = proposal(dateKey, target);
-                Decision decision = current == null || isNoteOnly(current) ? Decision.ADD
+                // Duplicate rows keep their skip marker, but the proposal lets overwrite merge them.
+                Decision decision = reason == SkipReason.MULTIPLE_SHIFTS ? Decision.SKIP
+                        : current == null || isNoteOnly(current) ? Decision.ADD
                         : sameAssignment(current, proposed, target) ? Decision.UNCHANGED
                         : Decision.CONFLICT;
-                result.rows.add(new Row(date, current, proposed, decision, null));
+                result.rows.add(new Row(date, current, proposed, decision, reason));
             }
             if (date.equals(to)) {
                 return result;
