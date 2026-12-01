@@ -35,6 +35,7 @@ import com.google.android.material.color.MaterialColors;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.radiobutton.MaterialRadioButton;
 import com.schedule.assistant.R;
+import com.schedule.assistant.SchedulingAssistantApp;
 import com.schedule.assistant.data.entity.ScheduleRule;
 import com.schedule.assistant.data.entity.Shift;
 import com.schedule.assistant.data.entity.ShiftTypeEntity;
@@ -43,6 +44,7 @@ import com.schedule.assistant.data.repository.ScheduleRuleApplication.Row;
 import com.schedule.assistant.data.repository.ScheduleRuleApplication.SkipReason;
 import com.schedule.assistant.databinding.DialogAutoScheduleBinding;
 import com.schedule.assistant.ui.schedule.ScheduleRuleEditorDialogFragment;
+import com.schedule.assistant.util.DateFontScale;
 import com.schedule.assistant.viewmodel.AutoScheduleViewModel;
 import com.schedule.assistant.viewmodel.AutoScheduleViewModel.State;
 
@@ -64,6 +66,7 @@ public class AutoScheduleDialogFragment extends BottomSheetDialogFragment {
     private ScheduleAdapter adapter;
     private State state;
     private PreviewSummary summary;
+    private int dateFontSize = DateFontScale.DEFAULT;
 
     public static AutoScheduleDialogFragment forTemplate(long id) {
         AutoScheduleDialogFragment fragment = new AutoScheduleDialogFragment();
@@ -87,6 +90,11 @@ public class AutoScheduleDialogFragment extends BottomSheetDialogFragment {
         binding.schedulePreviewList.setLayoutManager(new LinearLayoutManager(view.getContext()));
         adapter = new ScheduleAdapter();
         binding.schedulePreviewList.setAdapter(adapter);
+        dateFontSize = SchedulingAssistantApp.getDateFontSize();
+        SchedulingAssistantApp.getDateFontSizeLiveData().observe(getViewLifecycleOwner(), size -> {
+            dateFontSize = DateFontScale.clamp(size);
+            if (adapter != null) adapter.notifyDataSetChanged();
+        });
         binding.previewButton.setOnClickListener(v -> viewModel.preview());
         binding.confirmButton.setOnClickListener(v -> confirm());
         binding.cancelButton.setOnClickListener(v -> dismiss());
@@ -282,14 +290,19 @@ public class AutoScheduleDialogFragment extends BottomSheetDialogFragment {
                 label, value));
         int surface = MaterialColors.getColor(button, com.google.android.material.R.attr.colorSurface);
         int onSurface = MaterialColors.getColor(button, com.google.android.material.R.attr.colorOnSurface);
-        styled.setSpan(new RelativeSizeSpan(.75f), 0, label.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        float valueSize = DateFontScale.scaledSp(button.getContext(),
+                DateFontScale.DATE_VALUE_BASE, dateFontSize, DateFontScale.DATE_VALUE_CAP);
+        float labelSize = DateFontScale.scaledSp(button.getContext(),
+                DateFontScale.DATE_LABEL_BASE, dateFontSize, DateFontScale.DATE_LABEL_CAP);
+        styled.setSpan(new RelativeSizeSpan(labelSize / valueSize), 0, label.length(),
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         styled.setSpan(new ForegroundColorSpan(MaterialColors.layer(surface, onSurface, .74f)),
                 0, label.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         if (date != null) {
             int offset = styled.length() - value.length();
             styled.setSpan(new StyleSpan(Typeface.BOLD), offset, styled.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
-        button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        button.setTextSize(TypedValue.COMPLEX_UNIT_DIP, valueSize);
         button.setSingleLine(false);
         button.setMaxLines(2);
         button.setText(styled);

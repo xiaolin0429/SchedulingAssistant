@@ -179,6 +179,14 @@
 
     <string name="settings">设置</string>
     <string name="theme_settings">主题设置</string>
+    <string name="display_settings">显示</string>
+    <string name="date_font_size">日期字号</string>
+    <string name="date_font_small">小</string>
+    <string name="date_font_standard">标准</string>
+    <string name="date_font_large">大</string>
+    <string name="date_font_extra_large">特大</string>
+    <string name="date_font_preview_label">预览</string>
+    <string name="date_font_preview_sample">12月1日</string>
     <string name="language_settings">语言设置</string>
     <string name="theme_follow_system">跟随系统</string>
     <string name="theme_light">浅色主题</string>

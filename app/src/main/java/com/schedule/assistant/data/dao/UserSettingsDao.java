@@ -37,6 +37,9 @@ public interface UserSettingsDao {
     @Query("UPDATE user_settings SET syncSystemAlarm = :enabled WHERE id = :id")
     void updateSyncSystemAlarm(int id, boolean enabled);
 
+    @Query("UPDATE user_settings SET dateFontSize = :size WHERE id = :id")
+    void updateDateFontSize(int id, int size);
+
     @Query("SELECT * FROM user_settings LIMIT 1")
     LiveData<UserSettings> getUserSettingsLiveData();
 }

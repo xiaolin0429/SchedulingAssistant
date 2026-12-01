@@ -16,12 +16,15 @@ import android.util.Log;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatDelegate;
+import androidx.lifecycle.LiveData;
+import androidx.lifecycle.MutableLiveData;
 
 import com.jakewharton.threetenabp.AndroidThreeTen;
 import com.schedule.assistant.data.AppDatabase;
 import com.schedule.assistant.data.dao.UserSettingsDao;
 import com.schedule.assistant.data.entity.UserSettings;
 import com.schedule.assistant.service.DataBackupService;
+import com.schedule.assistant.util.DateFontScale;
 
 import java.io.File;
 import java.util.Locale;
@@ -33,6 +36,8 @@ import java.util.function.ObjIntConsumer;
 public class SchedulingAssistantApp extends Application {
     private static final String TAG = "SchedulingAssistantApp";
     private static UserSettings cachedSettings;
+    private static final MutableLiveData<Integer> dateFontSize =
+            new MutableLiveData<>(DateFontScale.DEFAULT);
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private Activity currentActivity;
@@ -107,8 +112,30 @@ public class SchedulingAssistantApp extends Application {
         return cachedSettings;
     }
 
+    public static LiveData<Integer> getDateFontSizeLiveData() {
+        return dateFontSize;
+    }
+
+    public static int getDateFontSize() {
+        Integer live = dateFontSize.getValue();
+        if (live != null) return DateFontScale.clamp(live);
+        UserSettings settings = cachedSettings;
+        return DateFontScale.clamp(settings == null
+                ? DateFontScale.DEFAULT : settings.getDateFontSize());
+    }
+
     public void reloadSettings() {
         loadSettings(null);
+    }
+
+    public void updateDateFontSize(int size) {
+        int clamped = DateFontScale.clamp(size);
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            dateFontSize.setValue(clamped);
+        } else {
+            dateFontSize.postValue(clamped);
+        }
+        loadSettings((dao, id) -> dao.updateDateFontSize(id, clamped));
     }
 
     public void updateThemeMode(int themeMode) {
@@ -143,6 +170,7 @@ public class SchedulingAssistantApp extends Application {
     private void applySettings(UserSettings settings) {
         Locale previousLocale = getPreferredLocale();
         cachedSettings = settings;
+        dateFontSize.setValue(DateFontScale.clamp(settings.getDateFontSize()));
         int nightMode = switch (settings.getThemeMode()) {
             case 1 -> AppCompatDelegate.MODE_NIGHT_NO;
             case 2 -> AppCompatDelegate.MODE_NIGHT_YES;

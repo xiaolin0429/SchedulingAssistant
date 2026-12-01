@@ -2,6 +2,7 @@ package com.schedule.assistant.data;
 
 import com.google.gson.Gson;
 import com.schedule.assistant.data.entity.ScheduleRule;
+import com.schedule.assistant.data.entity.UserSettings;
 import com.schedule.assistant.model.BackupData;
 
 import org.junit.Test;
@@ -56,5 +57,27 @@ public class ScheduleRuleBackupTest {
         assertEquals(rule.validTo, restored.validTo);
         assertEquals(rule.restDays, restored.restDays);
         assertEquals(rule.exceptions, restored.exceptions);
+    }
+
+    @Test
+    public void legacyUserSettingsWithoutDateFontSizeDefaultToStandard() {
+        UserSettings defaults = new UserSettings();
+        assertEquals(1, defaults.getDateFontSize());
+
+        UserSettings legacy = gson.fromJson("{\"a\":1,\"b\":0,\"c\":0,\"d\":true,\"e\":30,\"f\":false}",
+                UserSettings.class);
+        assertEquals(1, legacy.getDateFontSize());
+    }
+
+    @Test
+    public void dateFontSizeRoundTripsThroughBackup() {
+        UserSettings settings = new UserSettings();
+        settings.setDateFontSize(3);
+        BackupData backup = new BackupData();
+        backup.setUserSettings(settings);
+
+        UserSettings restored = gson.fromJson(gson.toJson(backup), BackupData.class)
+                .getUserSettings();
+        assertEquals(3, restored.getDateFontSize());
     }
 }

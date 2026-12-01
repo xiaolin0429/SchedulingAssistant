@@ -72,7 +72,7 @@
                 android:gravity="start|center_vertical"
                 android:letterSpacing="0"
                 android:maxLines="2"
-                android:minHeight="60dp"
+                android:minHeight="64dp"
                 android:singleLine="false"
                 android:textAllCaps="false" />
 
@@ -85,7 +85,7 @@
                 android:gravity="start|center_vertical"
                 android:letterSpacing="0"
                 android:maxLines="2"
-                android:minHeight="60dp"
+                android:minHeight="64dp"
                 android:singleLine="false"
                 android:textAllCaps="false" />
         </LinearLayout>

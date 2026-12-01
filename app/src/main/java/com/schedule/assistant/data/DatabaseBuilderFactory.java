@@ -74,8 +74,16 @@ public class DatabaseBuilderFactory {
                         MIGRATION_101_102,
                         MIGRATION_102_103,
                         MIGRATION_103_104,
-                        MIGRATION_104_105);
+                        MIGRATION_104_105,
+                        MIGRATION_105_106);
     }
+
+    private static final Migration MIGRATION_105_106 = new Migration(105, 106) {
+        @Override
+        public void migrate(@NonNull SupportSQLiteDatabase database) {
+            database.execSQL("ALTER TABLE user_settings ADD COLUMN dateFontSize INTEGER NOT NULL DEFAULT 1");
+        }
+    };
 
     private static final Migration MIGRATION_104_105 = new Migration(104, 105) {
         @Override

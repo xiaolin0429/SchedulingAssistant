@@ -22,7 +22,9 @@ import com.kizitonwose.calendarview.model.DayOwner;
 import com.kizitonwose.calendarview.ui.DayBinder;
 import com.kizitonwose.calendarview.ui.ViewContainer;
 import com.schedule.assistant.R;
+import com.schedule.assistant.SchedulingAssistantApp;
 import com.schedule.assistant.databinding.DialogScheduleDatePickerBinding;
+import com.schedule.assistant.util.DateFontScale;
 import com.schedule.assistant.utils.LocaleHelper;
 
 import java.time.DayOfWeek;
@@ -45,6 +47,7 @@ public final class ScheduleDatePickerDialogFragment extends DialogFragment {
     private YearMonth firstMonth;
     private YearMonth lastMonth;
     @Nullable private YearMonth pendingMonth;
+    private int dateFontSize = DateFontScale.DEFAULT;
 
     public static ScheduleDatePickerDialogFragment newInstance(@StringRes int title,
             @Nullable String selected) {
@@ -62,6 +65,16 @@ public final class ScheduleDatePickerDialogFragment extends DialogFragment {
         binding = DialogScheduleDatePickerBinding.inflate(
                 LayoutInflater.from(requireContext()));
         binding.pickerTitle.setText(requireArguments().getInt(ARG_TITLE));
+        dateFontSize = SchedulingAssistantApp.getDateFontSize();
+        SchedulingAssistantApp.getDateFontSizeLiveData().observe(this, size -> {
+            int next = DateFontScale.clamp(size);
+            if (next == dateFontSize) return;
+            dateFontSize = next;
+            if (binding != null) {
+                binding.pickerCalendar.notifyCalendarChanged();
+                renderMonthTitle();
+            }
+        });
         String initial = savedInstanceState != null
                 ? savedInstanceState.getString(STATE_SELECTED)
                 : requireArguments().getString(ARG_SELECTED);
@@ -75,7 +88,7 @@ public final class ScheduleDatePickerDialogFragment extends DialogFragment {
         if (getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE) {
             // Square cells would be wider than their row is tall in landscape; pin the row height
             // so a full six-week month fits above the always-visible action buttons.
-            int rowHeight = Math.round(28 * getResources().getDisplayMetrics().density);
+            int rowHeight = dp(48);
             binding.pickerCalendar.setDaySize(CalendarView.Companion.sizeAutoWidth(rowHeight));
         }
         binding.pickerCalendar.setDayBinder(new PickerDayBinder());
@@ -134,6 +147,12 @@ public final class ScheduleDatePickerDialogFragment extends DialogFragment {
         DateTimeFormatter formatter = DateTimeFormatter.ofPattern(
                 getString(R.string.date_format_year_month), locale);
         binding.pickerMonthTitle.setText(formatter.format(displayedMonth.atDay(1)));
+        DateFontScale.apply(binding.pickerMonthTitle, DateFontScale.MONTH_BASE,
+                dateFontSize, DateFontScale.MONTH_CAP);
+    }
+
+    private int dp(int value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
     }
 
     private void updateMonthButtons() {
@@ -187,6 +206,11 @@ public final class ScheduleDatePickerDialogFragment extends DialogFragment {
             holder.shiftText.setVisibility(View.GONE);
             TextView text = holder.dayText;
             text.setText(String.valueOf(day.getDate().getDayOfMonth()));
+            DateFontScale.apply(text, DateFontScale.DAY_BASE, dateFontSize, DateFontScale.DAY_CAP);
+            DateFontScale.apply(holder.shiftText, DateFontScale.SHIFT_BASE, dateFontSize,
+                    DateFontScale.SHIFT_CAP);
+            int normalMin = dp(28);
+            int selectedMin = dp(32);
             if (day.getOwner() != DayOwner.THIS_MONTH) {
                 text.setVisibility(View.INVISIBLE);
                 return;
@@ -194,14 +218,20 @@ public final class ScheduleDatePickerDialogFragment extends DialogFragment {
             text.setVisibility(View.VISIBLE);
             Context context = text.getContext();
             if (day.getDate().equals(selected)) {
+                text.setMinWidth(selectedMin);
+                text.setMinHeight(selectedMin);
                 text.setBackgroundResource(R.drawable.selected_day_background);
                 text.setTextColor(context.getColor(R.color.white));
                 text.setTypeface(null, Typeface.BOLD);
             } else if (day.getDate().equals(LocalDate.now())) {
+                text.setMinWidth(normalMin);
+                text.setMinHeight(normalMin);
                 text.setBackgroundResource(0);
                 text.setTextColor(context.getColor(R.color.day_shift_color));
                 text.setTypeface(null, Typeface.BOLD);
             } else {
+                text.setMinWidth(normalMin);
+                text.setMinHeight(normalMin);
                 text.setBackgroundResource(0);
                 int[] attrs = new int[] { android.R.attr.textColorPrimary };
                 try (TypedArray colors = context.obtainStyledAttributes(attrs)) {

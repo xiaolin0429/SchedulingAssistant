@@ -2,12 +2,14 @@ package com.schedule.assistant.ui.calendar;
 
 import android.content.Context;
 import android.view.View;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 import androidx.annotation.NonNull;
 import com.kizitonwose.calendarview.model.CalendarMonth;
 import com.kizitonwose.calendarview.ui.MonthHeaderFooterBinder;
 import com.kizitonwose.calendarview.ui.ViewContainer;
 import com.schedule.assistant.R;
+import com.schedule.assistant.util.DateFontScale;
 import com.schedule.assistant.utils.LocaleHelper;
 import java.time.format.DateTimeFormatter;
 import java.util.Locale;
@@ -15,10 +17,15 @@ import java.util.Locale;
 public class CalendarHeaderBinder implements MonthHeaderFooterBinder<CalendarHeaderBinder.MonthViewContainer> {
     private DateTimeFormatter formatter;
     private final Context context;
+    private int dateFontSize = DateFontScale.DEFAULT;
 
     public CalendarHeaderBinder(Context context) {
         this.context = context;
         updateFormatter();
+    }
+
+    public void setDateFontSize(int size) {
+        this.dateFontSize = DateFontScale.clamp(size);
     }
 
     /**
@@ -51,6 +58,17 @@ public class CalendarHeaderBinder implements MonthHeaderFooterBinder<CalendarHea
             if (container.textView != null) {
                 String formattedDate = month.getYearMonth().format(formatter);
                 container.textView.setText(formattedDate);
+                DateFontScale.apply(container.textView, DateFontScale.MONTH_BASE,
+                        dateFontSize, DateFontScale.MONTH_CAP);
+            }
+            if (container.daysOfWeekContainer != null) {
+                for (int i = 0; i < container.daysOfWeekContainer.getChildCount(); i++) {
+                    View child = container.daysOfWeekContainer.getChildAt(i);
+                    if (child instanceof TextView) {
+                        DateFontScale.apply((TextView) child, DateFontScale.WEEKDAY_BASE,
+                                dateFontSize, DateFontScale.WEEKDAY_CAP);
+                    }
+                }
             }
         } catch (Exception e) {
             // 如果发生异常，使用简单的格式显示
@@ -62,10 +80,12 @@ public class CalendarHeaderBinder implements MonthHeaderFooterBinder<CalendarHea
 
     public static class MonthViewContainer extends ViewContainer {
         public final TextView textView;
+        public final LinearLayout daysOfWeekContainer;
 
         public MonthViewContainer(@NonNull View view) {
             super(view);
             textView = view.findViewById(R.id.headerTextView);
+            daysOfWeekContainer = view.findViewById(R.id.daysOfWeekContainer);
         }
     }
 }

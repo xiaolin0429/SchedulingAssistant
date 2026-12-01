@@ -37,7 +37,9 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
+            android:ellipsize="end"
             android:gravity="center"
+            android:maxLines="1"
             android:textSize="18sp"
             android:textStyle="bold" />
 
@@ -55,7 +57,7 @@
     <com.kizitonwose.calendarview.CalendarView
         android:id="@+id/picker_calendar"
         android:layout_width="match_parent"
-        android:layout_height="304dp"
+        android:layout_height="320dp"
         android:layout_marginTop="4dp"
         app:cv_dayViewResource="@layout/calendar_day_layout"
         app:cv_orientation="horizontal"

@@ -25,6 +25,7 @@ import com.schedule.assistant.SchedulingAssistantApp;
 import com.schedule.assistant.data.AppDatabase;
 import com.schedule.assistant.data.dao.UserSettingsDao;
 import com.schedule.assistant.data.entity.UserSettings;
+import com.schedule.assistant.util.DateFontScale;
 
 /**
  * 设置页面Fragment
@@ -43,6 +44,11 @@ public class SettingsFragment extends Fragment {
     private MaterialRadioButton languageSystemRadio;
     private MaterialRadioButton languageChineseRadio;
     private MaterialRadioButton languageEnglishRadio;
+    private MaterialRadioButton dateFontSmallRadio;
+    private MaterialRadioButton dateFontStandardRadio;
+    private MaterialRadioButton dateFontLargeRadio;
+    private MaterialRadioButton dateFontExtraLargeRadio;
+    private TextView dateFontPreview;
     private SavedStateHandle savedStateHandle;
     private SwitchMaterial syncSystemAlarmSwitch;
 
@@ -125,6 +131,13 @@ public class SettingsFragment extends Fragment {
                         settings.getNotificationAdvanceTime()));
             }
         });
+
+        ((SchedulingAssistantApp) requireActivity().getApplication())
+                .getDateFontSizeLiveData().observe(getViewLifecycleOwner(), size -> {
+                    int index = DateFontScale.clamp(size);
+                    checkDateFontRadio(index);
+                    applyDateFontPreview(index);
+                });
     }
 
     /**
@@ -161,6 +174,14 @@ public class SettingsFragment extends Fragment {
         languageSystemRadio = view.findViewById(R.id.language_system);
         languageChineseRadio = view.findViewById(R.id.language_chinese);
         languageEnglishRadio = view.findViewById(R.id.language_english);
+
+        // 初始化日期字号设置
+        dateFontSmallRadio = view.findViewById(R.id.date_font_small);
+        dateFontStandardRadio = view.findViewById(R.id.date_font_standard);
+        dateFontLargeRadio = view.findViewById(R.id.date_font_large);
+        dateFontExtraLargeRadio = view.findViewById(R.id.date_font_extra_large);
+        dateFontPreview = view.findViewById(R.id.date_font_preview);
+        applyDateFontPreview(DateFontScale.DEFAULT);
     }
 
     /**
@@ -213,6 +234,53 @@ public class SettingsFragment extends Fragment {
         languageSystemRadio.setOnClickListener(languageListener);
         languageChineseRadio.setOnClickListener(languageListener);
         languageEnglishRadio.setOnClickListener(languageListener);
+
+        // 日期字号监听器
+        View.OnClickListener dateFontListener = v -> {
+            int size = DateFontScale.STANDARD;
+            if (v.getId() == R.id.date_font_small) {
+                size = DateFontScale.SMALL;
+            } else if (v.getId() == R.id.date_font_large) {
+                size = DateFontScale.LARGE;
+            } else if (v.getId() == R.id.date_font_extra_large) {
+                size = DateFontScale.EXTRA_LARGE;
+            }
+            saveDateFontSize(size);
+        };
+        dateFontSmallRadio.setOnClickListener(dateFontListener);
+        dateFontStandardRadio.setOnClickListener(dateFontListener);
+        dateFontLargeRadio.setOnClickListener(dateFontListener);
+        dateFontExtraLargeRadio.setOnClickListener(dateFontListener);
+    }
+
+    private void saveDateFontSize(int size) {
+        int index = DateFontScale.clamp(size);
+        checkDateFontRadio(index);
+        applyDateFontPreview(index);
+        ((SchedulingAssistantApp) requireActivity().getApplication()).updateDateFontSize(index);
+    }
+
+    private void checkDateFontRadio(int index) {
+        switch (DateFontScale.clamp(index)) {
+            case DateFontScale.SMALL:
+                dateFontSmallRadio.setChecked(true);
+                break;
+            case DateFontScale.LARGE:
+                dateFontLargeRadio.setChecked(true);
+                break;
+            case DateFontScale.EXTRA_LARGE:
+                dateFontExtraLargeRadio.setChecked(true);
+                break;
+            default:
+                dateFontStandardRadio.setChecked(true);
+                break;
+        }
+    }
+
+    private void applyDateFontPreview(int index) {
+        if (dateFontPreview == null) return;
+        DateFontScale.apply(dateFontPreview, DateFontScale.DATE_VALUE_BASE,
+                DateFontScale.clamp(index), DateFontScale.DATE_VALUE_CAP);
     }
 
     /**
