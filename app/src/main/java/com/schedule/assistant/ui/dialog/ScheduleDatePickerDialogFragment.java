@@ -2,6 +2,7 @@ package com.schedule.assistant.ui.dialog;
 
 import android.app.Dialog;
 import android.content.Context;
+import android.content.res.Configuration;
 import android.content.res.TypedArray;
 import android.graphics.Typeface;
 import android.os.Bundle;
@@ -43,6 +44,7 @@ public final class ScheduleDatePickerDialogFragment extends DialogFragment {
     private YearMonth displayedMonth;
     private YearMonth firstMonth;
     private YearMonth lastMonth;
+    @Nullable private YearMonth pendingMonth;
 
     public static ScheduleDatePickerDialogFragment newInstance(@StringRes int title,
             @Nullable String selected) {
@@ -70,10 +72,21 @@ public final class ScheduleDatePickerDialogFragment extends DialogFragment {
         firstMonth = YearMonth.from(anchor).minusMonths(120);
         lastMonth = YearMonth.from(anchor).plusMonths(120);
 
+        if (getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE) {
+            // Square cells would be wider than their row is tall in landscape; pin the row height
+            // so a full six-week month fits above the always-visible action buttons.
+            int rowHeight = Math.round(28 * getResources().getDisplayMetrics().density);
+            binding.pickerCalendar.setDaySize(CalendarView.Companion.sizeAutoWidth(rowHeight));
+        }
         binding.pickerCalendar.setDayBinder(new PickerDayBinder());
         binding.pickerCalendar.setMonthScrollListener(scrolled -> {
             if (binding == null) return null;
-            displayedMonth = YearMonth.of(scrolled.getYear(), scrolled.getMonth());
+            YearMonth scrolledMonth = YearMonth.of(scrolled.getYear(), scrolled.getMonth());
+            if (pendingMonth != null) {
+                if (!pendingMonth.equals(scrolledMonth)) return null;
+                pendingMonth = null;
+            }
+            displayedMonth = scrolledMonth;
             renderMonthTitle();
             updateMonthButtons();
             return null;
@@ -99,12 +112,20 @@ public final class ScheduleDatePickerDialogFragment extends DialogFragment {
     }
 
     private void moveMonth(int months) {
-        YearMonth target = displayedMonth.plusMonths(months);
+        YearMonth base = pendingMonth != null ? pendingMonth : displayedMonth;
+        YearMonth target = base.plusMonths(months);
         if (target.isBefore(firstMonth) || target.isAfter(lastMonth)) return;
+        pendingMonth = target;
         displayedMonth = target;
-        binding.pickerCalendar.scrollToMonth(target);
         renderMonthTitle();
         updateMonthButtons();
+        binding.pickerCalendar.scrollToMonth(target);
+        // Rapid taps can land while the recycler is still laying out; retry the final month once.
+        binding.pickerCalendar.postDelayed(() -> {
+            if (binding == null || !target.equals(pendingMonth)) return;
+            binding.pickerCalendar.scrollToMonth(target);
+            pendingMonth = null;
+        }, 50);
     }
 
     private void renderMonthTitle() {
