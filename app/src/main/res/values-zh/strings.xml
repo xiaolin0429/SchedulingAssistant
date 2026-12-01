@@ -283,6 +283,7 @@
         • 修复各种UI问题\n
         • 性能改进
     </string>
+    <string name="version_history_v131">1. 优化自动排班规则与日期选择体验\n2. 支持在设置中调整日期字号\n3. 修复了已知 bug</string>
     <string name="version_history_v130">1. 新增排班规则模板，支持按星期、循环和按月指定日排班。\n2. 自动排班直接显示默认模板和起止日期，确认前可预览差异。\n3. 默认保留已有班次，覆盖时可选择保留、替换或清空备注。\n4. 空白日期可先记备注；备份支持保存和恢复规则模板。</string>
     <string name="version_history_v123">1. 修复备份和恢复问题\n2. 提高通知可靠性\n3. 添加 Android 14 支持\n4. UI性能优化\n5. 错误修复和改进</string>
     <string name="version_history_v122">1. 添加班次统计功能\n2. 提高闹钟可靠性\n3. 修复各种UI问题\n4. 性能改进</string>
