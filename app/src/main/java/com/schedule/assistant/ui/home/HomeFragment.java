@@ -184,6 +184,27 @@ public class HomeFragment extends Fragment implements CalendarDayBinder.OnDayCli
         binding.nextShiftButton.setOnClickListener(v -> {
             // TODO: 实现第二班次功能
         });
+
+        binding.deleteShiftButton.setEnabled(false);
+        binding.deleteShiftButton.setOnClickListener(v -> confirmDeleteShift());
+    }
+
+    private void confirmDeleteShift() {
+        LocalDate date = selectedDate;
+        if (date == null) {
+            Toast.makeText(requireContext(), R.string.please_select_date, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (viewModel.getSelectedShift().getValue() == null) {
+            Toast.makeText(requireContext(), R.string.no_shift_today, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        new AlertDialog.Builder(requireContext())
+                .setTitle(R.string.delete_shift_schedule)
+                .setMessage(getString(R.string.delete_shift_confirm_message, date.format(formatter)))
+                .setPositiveButton(R.string.delete, (dialog, which) -> viewModel.deleteShiftsByDate(date))
+                .setNegativeButton(R.string.cancel, null)
+                .show();
     }
 
     private void observeViewModel() {
@@ -226,6 +247,12 @@ public class HomeFragment extends Fragment implements CalendarDayBinder.OnDayCli
         viewModel.getErrorMessage().observe(getViewLifecycleOwner(), errorMessage -> {
             if (errorMessage != null && !errorMessage.isEmpty()) {
                 Toast.makeText(requireContext(), errorMessage, Toast.LENGTH_SHORT).show();
+            }
+        });
+
+        viewModel.getStatusMessage().observe(getViewLifecycleOwner(), message -> {
+            if (message != null) {
+                Toast.makeText(requireContext(), message, Toast.LENGTH_SHORT).show();
             }
         });
     }
@@ -386,6 +413,7 @@ public class HomeFragment extends Fragment implements CalendarDayBinder.OnDayCli
     }
 
     private void updateTodayShiftInfo(Shift shift) {
+        binding.deleteShiftButton.setEnabled(shift != null);
         if (shift != null) {
             binding.shiftInfoLayout.setVisibility(View.VISIBLE);
             binding.noShiftText.setVisibility(View.GONE);

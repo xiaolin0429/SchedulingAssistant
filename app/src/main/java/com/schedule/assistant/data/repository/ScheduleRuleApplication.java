@@ -137,12 +137,20 @@ public final class ScheduleRuleApplication {
             int applied = 0;
             for (Row row : current.rows) {
                 boolean covers = row.decision == Decision.CONFLICT && overwrite;
-                if (row.decision != Decision.ADD && !covers) {
+                boolean merges = overwrite && row.decision == Decision.SKIP
+                        && row.skipReason == SkipReason.MULTIPLE_SHIFTS;
+                if (row.decision != Decision.ADD && !covers && !merges) {
                     continue;
                 }
                 Shift proposed = row.proposed;
                 long now = System.currentTimeMillis();
-                if (row.existing == null) {
+                if (merges) {
+                    // Duplicate rows: drop every row of the day, then write the single proposal.
+                    proposed.setNote(note != null ? note : latestNoteFor(currentShifts, proposed.getDate()));
+                    proposed.setUpdateTime(now);
+                    shifts.deleteByDate(proposed.getDate());
+                    shifts.insertScheduledShift(proposed);
+                } else if (row.existing == null) {
                     proposed.setUpdateTime(now);
                     shifts.insertScheduledShift(proposed);
                 } else {
@@ -157,6 +165,17 @@ public final class ScheduleRuleApplication {
             }
             return applied;
         });
+    }
+
+    @Nullable
+    private static String latestNoteFor(List<Shift> shifts, String date) {
+        List<Shift> sameDay = new ArrayList<>();
+        for (Shift shift : shifts) {
+            if (date.equals(shift.getDate())) {
+                sameDay.add(shift);
+            }
+        }
+        return ShiftDao.latestNonEmptyNote(sameDay);
     }
 
     private Result calculate(ScheduleRule rule, LocalDate from, LocalDate to, int firstStep,

@@ -75,16 +75,42 @@ public interface ShiftDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     void insertScheduledShift(Shift shift);
 
+    @Query("DELETE FROM shifts WHERE date = :date")
+    int deleteByDate(String date);
+
     /** A null note preserves existing text; an empty string clears it. */
     @Transaction
     default void replaceShiftsAtomically(List<Shift> shifts, @Nullable String replacementNote) {
         for (Shift shift : shifts) {
-            int updated = updateScheduleByDate(shift.getDate(), shift.getType(), shift.getShiftTypeId(),
-                    shift.getStartTime(), shift.getEndTime(), shift.getUpdateTime(), replacementNote);
-            if (updated > 1) throw new IllegalStateException("当天有多个班次，请手工处理");
-            if (updated == 0) {
+            List<Shift> existing = getShiftsBetweenSync(shift.getDate(), shift.getDate());
+            if (existing.isEmpty()) {
+                insertScheduledShift(shift);
+            } else if (existing.size() == 1) {
+                int updated = updateScheduleByDate(shift.getDate(), shift.getType(), shift.getShiftTypeId(),
+                        shift.getStartTime(), shift.getEndTime(), shift.getUpdateTime(), replacementNote);
+                if (updated != 1) throw new IllegalStateException("当天排班已变化，请重试");
+            } else {
+                // Duplicate rows share a date; merge them into the replacement instead of failing.
+                shift.setNote(replacementNote != null ? replacementNote : latestNonEmptyNote(existing));
+                deleteByDate(shift.getDate());
                 insertScheduledShift(shift);
             }
         }
+    }
+
+    /** Latest-updated non-empty note among rows of one date, or null when none has text. */
+    @Nullable
+    static String latestNonEmptyNote(List<Shift> rows) {
+        Shift latest = null;
+        for (Shift row : rows) {
+            String note = row.getNote();
+            if (note == null || note.isEmpty()) continue;
+            if (latest == null || row.getUpdateTime() > latest.getUpdateTime()
+                    || (row.getUpdateTime() == latest.getUpdateTime()
+                            && row.getId() > latest.getId())) {
+                latest = row;
+            }
+        }
+        return latest == null ? null : latest.getNote();
     }
 }

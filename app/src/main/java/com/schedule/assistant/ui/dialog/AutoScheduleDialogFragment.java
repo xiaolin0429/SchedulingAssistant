@@ -374,7 +374,7 @@ public class AutoScheduleDialogFragment extends BottomSheetDialogFragment {
         card.setId(R.id.preview_calendar);
         card.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
         card.addView(heading(context, R.string.schedule_rule_preview_title));
-        if (!summary.conflicts.isEmpty()) {
+        if (!summary.conflicts.isEmpty() || !summary.multiple.isEmpty()) {
             RadioGroup modes = new RadioGroup(context);
             modes.setOrientation(LinearLayout.VERTICAL);
             conflictOption(modes, R.id.schedule_fill_only, R.string.schedule_rule_fill);
@@ -384,8 +384,9 @@ public class AutoScheduleDialogFragment extends BottomSheetDialogFragment {
                     viewModel.setOverwrite(id == R.id.schedule_overwrite_conflicts));
             card.addView(modes);
         }
-        int overwritten = state.overwrite ? summary.conflicts.size() : 0;
-        int kept = state.overwrite ? 0 : summary.conflicts.size();
+        int overwriteDays = summary.overwriteCount();
+        int overwritten = state.overwrite ? overwriteDays : 0;
+        int kept = state.overwrite ? 0 : overwriteDays;
         TextView counts = text(context, getString(R.string.schedule_rule_preview_counts,
                 state.preview.rows.size(), summary.added, kept, overwritten, summary.unchanged, summary.skipped), BODY);
         counts.setId(R.id.schedule_preview_counts);
@@ -436,7 +437,9 @@ public class AutoScheduleDialogFragment extends BottomSheetDialogFragment {
         } else {
             existing = describeShift(row.existing);
         }
-        String proposed = row.skipReason == null ? describeShift(row.proposed) : getString(skipLabel(row.skipReason));
+        String proposed = row.skipReason == null
+                || (row.skipReason == SkipReason.MULTIPLE_SHIFTS && state.overwrite)
+                        ? describeShift(row.proposed) : getString(skipLabel(row.skipReason));
         TextView detail = text(context, getString(R.string.schedule_rule_preview_row, existing, proposed), BODY);
         detail.setId(R.id.schedule_preview_shifts);
         card.addView(detail);
@@ -451,7 +454,9 @@ public class AutoScheduleDialogFragment extends BottomSheetDialogFragment {
             case ADD: return R.string.schedule_rule_status_add;
             case CONFLICT: return state.overwrite ? R.string.schedule_rule_status_overwrite : R.string.schedule_rule_status_keep;
             case UNCHANGED: return R.string.schedule_rule_status_unchanged;
-            default: return R.string.schedule_rule_status_skip;
+            default:
+                return state.overwrite && row.skipReason == SkipReason.MULTIPLE_SHIFTS
+                        ? R.string.schedule_rule_status_overwrite : R.string.schedule_rule_status_skip;
         }
     }
 
@@ -485,13 +490,16 @@ public class AutoScheduleDialogFragment extends BottomSheetDialogFragment {
     private void confirm() {
         if (state == null || !state.canConfirm || state.preview == null || summary == null) return;
         Preview expected = state.preview;
-        if (!state.overwrite || summary.conflicts.isEmpty()) {
+        if (!state.overwrite || summary.overwriteCount() == 0) {
             viewModel.apply(expected, false, null);
             return;
         }
         LocalDate today = LocalDate.now();
+        List<LocalDate> targets = new ArrayList<>(summary.conflicts);
+        targets.addAll(summary.multiple);
+        Collections.sort(targets);
         List<String> dates = new ArrayList<>();
-        for (LocalDate date : summary.conflicts) {
+        for (LocalDate date : targets) {
             dates.add(date.isBefore(today) ? getString(R.string.schedule_rule_history_date, date) : date.toString());
         }
         String message = getString(R.string.schedule_rule_overwrite_details, dates.size(),
@@ -550,6 +558,7 @@ public class AutoScheduleDialogFragment extends BottomSheetDialogFragment {
 
     private static final class PreviewSummary {
         final List<LocalDate> conflicts = new ArrayList<>();
+        final List<LocalDate> multiple = new ArrayList<>();
         int added;
         int unchanged;
         int skipped;
@@ -560,14 +569,22 @@ public class AutoScheduleDialogFragment extends BottomSheetDialogFragment {
                     case ADD: added++; break;
                     case CONFLICT: conflicts.add(row.date); break;
                     case UNCHANGED: unchanged++; break;
-                    case SKIP: skipped++; break;
+                    case SKIP:
+                        if (row.skipReason == SkipReason.MULTIPLE_SHIFTS) multiple.add(row.date);
+                        else skipped++;
+                        break;
                 }
             }
+        }
+
+        int overwriteCount() {
+            return conflicts.size() + multiple.size();
         }
 
         int historyCount(LocalDate today) {
             int count = 0;
             for (LocalDate date : conflicts) if (date.isBefore(today)) count++;
+            for (LocalDate date : multiple) if (date.isBefore(today)) count++;
             return count;
         }
     }

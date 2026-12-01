@@ -19,6 +19,7 @@ import com.schedule.assistant.data.entity.ShiftTypeEntity;
 import com.schedule.assistant.data.repository.ScheduleRuleApplication;
 import com.schedule.assistant.data.repository.ScheduleRuleApplication.Decision;
 import com.schedule.assistant.data.repository.ScheduleRuleApplication.Preview;
+import com.schedule.assistant.data.repository.ScheduleRuleApplication.SkipReason;
 import com.schedule.assistant.data.repository.ScheduleRuleApplication.StalePreviewException;
 import com.schedule.assistant.data.repository.ScheduleRulePreferences;
 import com.schedule.assistant.data.repository.ScheduleRuleStore;
@@ -306,9 +307,10 @@ public class AutoScheduleViewModel extends AndroidViewModel {
         return 0;
     }
 
-    private static boolean hasWrites(@Nullable Preview preview, boolean overwrite) {
+    static boolean hasWrites(@Nullable Preview preview, boolean overwrite) {
         return preview != null && preview.rows.stream().anyMatch(row -> row.decision == Decision.ADD
-                || (overwrite && row.decision == Decision.CONFLICT));
+                || (overwrite && (row.decision == Decision.CONFLICT
+                        || row.skipReason == SkipReason.MULTIPLE_SHIFTS)));
     }
 
     private static ScheduleRule builtInWeek(@Nullable List<ShiftTypeEntity> types) {

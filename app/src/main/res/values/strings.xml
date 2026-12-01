@@ -61,6 +61,10 @@
     <string name="add_note">Add Note</string>
     <string name="start_schedule">Start Schedule</string>
     <string name="next_shift">Next Shift</string>
+    <string name="delete_shift_schedule">Delete Schedule</string>
+    <string name="delete_shift_confirm_message">Delete all shifts and notes on %1$s? This cannot be undone.</string>
+    <string name="shift_deleted">Schedule deleted</string>
+    <string name="delete_shift_failed">Could not delete the schedule. Try again.</string>
     <string name="select_shift_type">Select Shift Type</string>
 
     <!-- Notes -->

@@ -8,17 +8,30 @@ import static com.schedule.assistant.data.repository.ScheduleRuleApplication.Ski
 import static com.schedule.assistant.data.repository.ScheduleRuleApplication.SkipReason.MULTIPLE_SHIFTS;
 import static com.schedule.assistant.data.repository.ScheduleRuleApplication.SkipReason.OUTSIDE_VALIDITY;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
+import android.app.Application;
+
+import androidx.room.Room;
+
+import com.schedule.assistant.data.AppDatabase;
 import com.schedule.assistant.data.entity.ScheduleRule;
 import com.schedule.assistant.data.entity.Shift;
 import com.schedule.assistant.data.entity.ShiftType;
 import com.schedule.assistant.data.entity.ShiftTypeEntity;
+import com.schedule.assistant.data.repository.ScheduleRuleApplication.Preview;
 import com.schedule.assistant.data.repository.ScheduleRuleApplication.Row;
 
+import org.junit.After;
+import org.junit.Before;
 import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
+import org.robolectric.annotation.Config;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -26,6 +39,8 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk = 34, manifest = Config.NONE, application = Application.class)
 public class ScheduleRuleApplicationTest {
     private static final long DAY = 11;
     private static final long NIGHT = 12;
@@ -37,6 +52,25 @@ public class ScheduleRuleApplicationTest {
             type(NIGHT, "Night", "20:00", "08:00", ShiftType.NIGHT_SHIFT, true),
             type(REST, "Renamed and recolored", "-", "-", ShiftType.REST_DAY, true),
             type(AFTERNOON, "Afternoon", "14:00", "22:00", ShiftType.CUSTOM, false));
+
+    private AppDatabase database;
+    private long dayId;
+    private long nightId;
+
+    @Before
+    public void openDatabase() {
+        database = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(), AppDatabase.class)
+                .allowMainThreadQueries().build();
+        dayId = database.shiftTypeDao().insert(
+                new ShiftTypeEntity("Day", "08:00", "18:00", 1, ShiftType.DAY_SHIFT));
+        nightId = database.shiftTypeDao().insert(
+                new ShiftTypeEntity("Night", "20:00", "08:00", 2, ShiftType.NIGHT_SHIFT));
+    }
+
+    @After
+    public void closeDatabase() {
+        database.close();
+    }
 
     @Test
     public void anchorRunsBackwardAndKeepsPhaseAcrossMonthAndSeparateApplications() {
@@ -158,10 +192,81 @@ public class ScheduleRuleApplicationTest {
 
         assertEquals(OUTSIDE_VALIDITY, rows.get(0).skipReason);
         assertEquals(EXCEPTION, rows.get(2).skipReason);
+        assertNull(rows.get(2).proposed);
         assertEquals(SKIP, rows.get(3).decision);
         assertEquals(MULTIPLE_SHIFTS, rows.get(3).skipReason);
         assertNull(rows.get(3).existing);
-        assertNull(rows.get(3).proposed);
+        assertNotNull(rows.get(3).proposed);
+        assertEquals(REST, rows.get(3).proposed.getShiftTypeId());
+    }
+
+    @Test
+    public void overwriteMergesDuplicateRowsAndKeepsLatestNonEmptyNote() {
+        Shift older = shift("2026-12-01", dayId, ShiftType.DAY_SHIFT, "08:00", "18:00");
+        older.setNote("Older");
+        older.setUpdateTime(100);
+        Shift newer = shift("2026-12-01", nightId, ShiftType.NIGHT_SHIFT, "20:00", "08:00");
+        newer.setNote("Newer");
+        newer.setUpdateTime(200);
+        Shift latestEmpty = shift("2026-12-01", dayId, ShiftType.DAY_SHIFT, "08:00", "18:00");
+        latestEmpty.setNote("");
+        latestEmpty.setUpdateTime(300);
+        insert(older, newer, latestEmpty);
+        ScheduleRuleApplication application = new ScheduleRuleApplication(database);
+
+        Preview preview = application.preview(weekRule(nightId), LocalDate.parse("2026-12-01"),
+                LocalDate.parse("2026-12-01"), 1);
+
+        assertEquals(SKIP, preview.rows.get(0).decision);
+        assertEquals(MULTIPLE_SHIFTS, preview.rows.get(0).skipReason);
+        assertEquals(nightId, preview.rows.get(0).proposed.getShiftTypeId());
+        assertEquals(1, application.apply(preview, true, null));
+        List<Shift> rows = database.shiftDao().getShiftsBetweenSync("2026-12-01", "2026-12-01");
+        assertEquals(1, rows.size());
+        assertEquals(nightId, rows.get(0).getShiftTypeId());
+        assertEquals("Newer", rows.get(0).getNote());
+    }
+
+    @Test
+    public void overwriteWithBlankNoteClearsMergedRowsAndExplicitNoteReplacesThem() {
+        insert(duplicate("2026-12-01", dayId, "08:00", "18:00", "A", 100));
+        insert(duplicate("2026-12-01", nightId, "20:00", "08:00", "B", 200));
+        ScheduleRuleApplication application = new ScheduleRuleApplication(database);
+
+        Preview explicit = dayPreview(application);
+        assertEquals(1, application.apply(explicit, true, "Replacement"));
+        assertEquals("Replacement", onlyRow().getNote());
+
+        database.shiftDao().insert(duplicate("2026-12-01", nightId, "20:00", "08:00", "Again", 300));
+        Preview blank = dayPreview(application);
+        assertEquals(1, application.apply(blank, true, " \t\u3000"));
+        assertEquals("", onlyRow().getNote());
+    }
+
+    @Test
+    public void duplicateRowsWithoutAnyNoteStayNullWhenPreserving() {
+        Shift first = duplicate("2026-12-01", dayId, "08:00", "18:00", null, 100);
+        Shift second = duplicate("2026-12-01", nightId, "20:00", "08:00", "", 200);
+        insert(first, second);
+        ScheduleRuleApplication application = new ScheduleRuleApplication(database);
+
+        assertEquals(1, application.apply(dayPreview(application), true, null));
+        assertNull(onlyRow().getNote());
+    }
+
+    @Test
+    public void fillModeLeavesDuplicateRowsUntouched() {
+        insert(duplicate("2026-12-01", dayId, "08:00", "18:00", "A", 100));
+        insert(duplicate("2026-12-01", nightId, "20:00", "08:00", "B", 200));
+        ScheduleRuleApplication application = new ScheduleRuleApplication(database);
+
+        Preview preview = dayPreview(application);
+        assertEquals(SKIP, preview.rows.get(0).decision);
+        assertEquals(0, application.apply(preview, false, "Ignored"));
+        List<Shift> rows = database.shiftDao().getShiftsBetweenSync("2026-12-01", "2026-12-01");
+        assertEquals(2, rows.size());
+        assertEquals("A", rows.get(0).getNote());
+        assertEquals("B", rows.get(1).getNote());
     }
 
     @Test
@@ -224,6 +329,39 @@ public class ScheduleRuleApplicationTest {
             assertThrows(IllegalArgumentException.class,
                     () -> calculate(rule, "2026-12-01", "2026-12-02", 1));
         }
+    }
+
+    private Preview dayPreview(ScheduleRuleApplication application) {
+        LocalDate date = LocalDate.parse("2026-12-01");
+        return application.preview(weekRule(nightId), date, date, 1);
+    }
+
+    private Shift onlyRow() {
+        List<Shift> rows = database.shiftDao().getShiftsBetweenSync("2026-12-01", "2026-12-01");
+        assertEquals(1, rows.size());
+        return rows.get(0);
+    }
+
+    private void insert(Shift... shifts) {
+        for (Shift shift : shifts) {
+            database.shiftDao().insert(shift);
+        }
+    }
+
+    private static Shift duplicate(String date, long typeId, String start, String end, String note,
+            long updateTime) {
+        Shift shift = shift(date, typeId, ShiftType.CUSTOM, start, end);
+        shift.setNote(note);
+        shift.setUpdateTime(updateTime);
+        return shift;
+    }
+
+    private static ScheduleRule weekRule(long typeId) {
+        ScheduleRule rule = rule(ScheduleRule.Kind.WEEK);
+        for (int day = 1; day <= 7; day++) {
+            rule.weekly.put(day, typeId);
+        }
+        return rule;
     }
 
     private List<Row> calculate(ScheduleRule rule, String from, String to, int step,
