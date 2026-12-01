@@ -67,6 +67,8 @@ public class VersionInfoFragment extends Fragment {
 
     private void setupUpdateHistory() {
         String history = getString(R.string.version_history_format,
+                "1.3.1", "2026-12-01", getString(R.string.version_history_v131))
+                + getString(R.string.version_history_format,
                 "1.3.0", "2026-11-28", getString(R.string.version_history_v130))
                 + getString(R.string.version_history_format,
                         "1.2.3", "2025-02-12", getString(R.string.version_history_v123))
