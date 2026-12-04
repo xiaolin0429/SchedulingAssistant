@@ -24,6 +24,9 @@ public class ShiftTypeDialogFragment extends BottomSheetDialogFragment {
     private DialogShiftTypeBinding binding;
     private ShiftTypeViewModel viewModel;
     private ShiftTypeEntity currentShiftType;
+    private boolean saving;
+    private boolean submitted;
+    private long submittedAfterEvent = Long.MIN_VALUE;
     private final DateTimeFormatter timeFormatter = DateTimeFormatter.ofPattern("HH:mm");
     private int selectedColor = 0xFF4CAF50; // 默认颜色
 
@@ -48,7 +51,13 @@ public class ShiftTypeDialogFragment extends BottomSheetDialogFragment {
     @Override
     public void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        viewModel = new ViewModelProvider(requireActivity()).get(ShiftTypeViewModel.class);
+        viewModel = getParentFragment() != null
+                ? new ViewModelProvider(requireParentFragment()).get(ShiftTypeViewModel.class)
+                : new ViewModelProvider(requireActivity()).get(ShiftTypeViewModel.class);
+        submitted = savedInstanceState != null && savedInstanceState.getBoolean("submitted");
+        if (savedInstanceState != null) {
+            submittedAfterEvent = savedInstanceState.getLong("submitted_after_event", Long.MIN_VALUE);
+        }
         setStyle(DialogFragment.STYLE_NORMAL, R.style.BottomSheetDialog);
 
         // 从参数中恢复当前编辑的班次类型
@@ -112,19 +121,38 @@ public class ShiftTypeDialogFragment extends BottomSheetDialogFragment {
     }
 
     private void setupObservers() {
+        viewModel.getOrderSaving().observe(getViewLifecycleOwner(), busy -> {
+            saving = Boolean.TRUE.equals(busy);
+            binding.confirmButton.setEnabled(!saving);
+            binding.nameInput.setEnabled(!saving);
+            binding.startTimeInput.setEnabled(!saving);
+            binding.endTimeInput.setEnabled(!saving);
+            binding.colorPreview.setEnabled(!saving);
+        });
+        if (viewModel.getShiftTypeUpdateEvent() != null) {
+            viewModel.getShiftTypeUpdateEvent().observe(getViewLifecycleOwner(), event -> {
+                if (submitted && event != null && event != submittedAfterEvent) {
+                    submitted = false;
+                    dismiss();
+                }
+            });
+        }
         viewModel.getShowUpdateConfirmDialog().observe(getViewLifecycleOwner(), shiftType -> {
             if (shiftType != null) {
-                ShiftTimeUpdateDialogFragment dialog = new ShiftTimeUpdateDialogFragment();
+                ShiftTimeUpdateDialogFragment dialog = (ShiftTimeUpdateDialogFragment)
+                        getChildFragmentManager().findFragmentByTag("update_time");
+                boolean restored = dialog != null;
+                if (dialog == null) dialog = new ShiftTimeUpdateDialogFragment();
                 dialog.setOnShiftTimeUpdateListener(shouldUpdateExisting -> {
+                    if (saving) return;
+                    viewModel.clearUpdateConfirmDialog();
                     if (shouldUpdateExisting) {
                         viewModel.updateWithExistingShifts(shiftType);
                     } else {
                         viewModel.updateCurrentOnly(shiftType);
                     }
-                    viewModel.clearUpdateConfirmDialog();
-                    dismiss();
                 });
-                dialog.show(getChildFragmentManager(), "update_time");
+                if (!restored) dialog.show(getChildFragmentManager(), "update_time");
             }
         });
     }
@@ -171,6 +199,7 @@ public class ShiftTypeDialogFragment extends BottomSheetDialogFragment {
     }
 
     private void saveShiftType() {
+        if (saving) return;
         CharSequence nameSeq = binding.nameInput.getText();
         CharSequence startTimeSeq = binding.startTimeInput.getText();
         CharSequence endTimeSeq = binding.endTimeInput.getText();
@@ -195,13 +224,22 @@ public class ShiftTypeDialogFragment extends BottomSheetDialogFragment {
         shiftType.setColor(selectedColor);
         shiftType.setUpdateTime(System.currentTimeMillis());
 
-        // 新增或更新
+        Long previousEvent = viewModel.getShiftTypeUpdateEvent() == null
+                ? null : viewModel.getShiftTypeUpdateEvent().getValue();
+        submittedAfterEvent = previousEvent == null ? Long.MIN_VALUE : previousEvent;
+        submitted = true;
+        // 真实写入成功后再关闭；失败时保留输入以便重试。
         if (currentShiftType != null) {
             viewModel.update(shiftType);
         } else {
             viewModel.insert(shiftType);
-            dismiss();
         }
+    }
+
+    @Override public void onSaveInstanceState(@NonNull Bundle state) {
+        super.onSaveInstanceState(state);
+        state.putBoolean("submitted", submitted);
+        state.putLong("submitted_after_event", submittedAfterEvent);
     }
 
     @Override

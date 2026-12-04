@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="color-scheme" content="light">
+  <title>排班助手 · 批量操作与班次排序原型</title>
+  <link rel="stylesheet" href="./styles.css">
+  <script defer src="./mock.js"></script>
+  <script defer src="./api.js"></script>
+  <script defer src="./app.js"></script>
+</head>
+<body>
+  <aside class="demo-tools" aria-label="原型工具">
+    <span>交互原型 · 仅演示数据</span>
+    <button type="button" id="resetDemo">重置演示</button>
+  </aside>
+  <div class="phone" id="app">
+    <div class="status-bar" aria-hidden="true">
+      <span>09:41</span>
+      <span class="status-icons">▂▄▆ <svg viewBox="0 0 24 24"><path d="M3 8a15 15 0 0 1 18 0M6 12a10 10 0 0 1 12 0M9 16a5 5 0 0 1 6 0"/><circle cx="12" cy="20" r="1"/></svg><svg viewBox="0 0 28 16"><rect x="1" y="2" width="22" height="12" rx="3"/><path d="M25 6v4"/><path d="M4 5h16v6H4z" fill="currentColor" stroke="none"/></svg></span>
+    </div>
+    <main class="screen" id="screen" aria-label="排班助手"></main>
+    <div class="context-actions" id="contextActions" hidden></div>
+    <nav class="bottom-nav" aria-label="底部导航">
+      <button type="button" data-page="home" aria-label="主页" aria-current="page"><svg viewBox="0 0 24 24"><path d="M8 2v4m8-4v4M3 10h18"/><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M7 14h3v3H7zm7 0h3v3h-3z"/></svg><span>主页</span></button>
+      <button type="button" data-page="types" aria-label="排班"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="15" height="16" rx="2"/><path d="M7 2v4m7-4v4M3 9h15M7 13h2m3 0h2M7 17h2m3 0h2M21 10v12"/></svg><span>排班</span></button>
+      <button type="button" disabled aria-label="闹钟，本原型未涉及"><svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M5 3 2 6m17-3 3 3M6 20l-1 2m13-2 1 2"/></svg><span>闹钟</span></button>
+      <button type="button" disabled aria-label="统计，本原型未涉及"><svg viewBox="0 0 24 24"><path d="M3 3v18h18M7 16l4-6 4 3 5-8"/></svg><span>统计</span></button>
+      <button type="button" disabled aria-label="我的，本原型未涉及"><svg viewBox="0 0 24 24"><circle cx="12" cy="7" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/></svg><span>我的</span></button>
+    </nav>
+    <div class="system-bar" aria-hidden="true"><span></span></div>
+    <div class="overlay" id="overlay" hidden>
+      <section class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" tabindex="-1"></section>
+    </div>
+    <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+  </div>
+</body>
+</html>

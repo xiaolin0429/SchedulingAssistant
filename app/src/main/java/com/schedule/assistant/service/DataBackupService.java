@@ -29,6 +29,8 @@ import java.io.FileWriter;
 import java.io.IOException;
 import java.text.SimpleDateFormat;
 import java.util.Date;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -160,6 +162,7 @@ public String backupData() {
                 Log.e(TAG, "Invalid backup data");
                 return false;
             }
+            fillMissingSortOrders(backupData.getShiftTypes());
 
             // 检查版本兼容性
             if (!backupData.isCompatibleVersion(getAppVersion())) {
@@ -192,7 +195,7 @@ public String backupData() {
                     }
                 }
                 for (ShiftTypeEntity type : backupData.getShiftTypes()) {
-                    database.shiftTypeDao().insert(type);
+                    database.shiftTypeDao().insertWithOrder(type);
                 }
                 if (backupData.getShiftTemplates() != null) {
                     for (ShiftTemplate template : backupData.getShiftTemplates()) {
@@ -215,6 +218,23 @@ public String backupData() {
         } catch (Exception e) {
             Log.e(TAG, "Failed to restore data: " + e.getMessage(), e);
             return false;
+        }
+    }
+
+    private static void fillMissingSortOrders(List<ShiftTypeEntity> types) {
+        long nextOrder = 0;
+        List<ShiftTypeEntity> missing = new ArrayList<>();
+        for (ShiftTypeEntity type : types) {
+            if (type.getSortOrder() == null) {
+                missing.add(type);
+            } else {
+                nextOrder = Math.max(nextOrder, (long) type.getSortOrder() + 1);
+            }
+        }
+        missing.sort(Comparator.comparingLong(ShiftTypeEntity::getUpdateTime).reversed()
+                .thenComparingLong(ShiftTypeEntity::getId));
+        for (ShiftTypeEntity type : missing) {
+            type.setSortOrder(Math.toIntExact(nextOrder++));
         }
     }
 

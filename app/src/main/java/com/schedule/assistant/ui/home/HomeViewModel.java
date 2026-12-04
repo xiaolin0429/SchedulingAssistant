@@ -29,7 +29,9 @@ public class HomeViewModel extends AndroidViewModel {
     private LiveData<Shift> currentShiftLiveData;
     private LiveData<List<Shift>> currentMonthShiftsLiveData;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
-    private boolean isRefreshing = false;
+    private boolean isCleared;
+    private long shiftSourceToken;
+    private long monthSourceToken;
     private final DateTimeFormatter dateFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd");
     private Observer<Shift> shiftObserver;
     private Observer<List<Shift>> monthShiftsObserver;
@@ -44,25 +46,10 @@ public class HomeViewModel extends AndroidViewModel {
         super(application);
         this.shiftRepository = shiftRepository;
         this.shiftTypeRepository = shiftTypeRepository;
-        initializeObservers();
-    }
-
-    private void initializeObservers() {
-        shiftObserver = shift -> {
-            if (!isRefreshing) {
-                mainHandler.post(() -> selectedShift.setValue(shift));
-            }
-        };
-
-        monthShiftsObserver = shifts -> {
-            if (!isRefreshing) {
-                mainHandler.post(() -> monthShifts.setValue(shifts));
-            }
-        };
     }
 
     public void selectDate(LocalDate date) {
-        if (date == null || isRefreshing || (currentDate != null && currentDate.equals(date))) {
+        if (date == null || isCleared || date.equals(currentDate)) {
             return;
         }
 
@@ -70,19 +57,25 @@ public class HomeViewModel extends AndroidViewModel {
         String dateStr = date.format(dateFormatter);
         updateSelectedShiftObserver(dateStr);
 
-        // 只有在月份变化时才刷新月度数据
-        YearMonth newMonth = YearMonth.from(date);
-        if (currentMonth == null || !currentMonth.equals(newMonth)) {
-            currentMonth = newMonth;
-            loadMonthShifts(newMonth);
+        // 选日只初始化尚未建立的浏览月，之后两者独立。
+        if (currentMonth == null) {
+            loadMonthShifts(YearMonth.from(date));
         }
     }
 
     private void updateSelectedShiftObserver(String dateStr) {
+        long token = ++shiftSourceToken;
         if (currentShiftLiveData != null) {
             currentShiftLiveData.removeObserver(shiftObserver);
         }
         currentShiftLiveData = shiftRepository.getShiftByDate(dateStr);
+        shiftObserver = shift -> {
+            if (isCleared || token != shiftSourceToken) return;
+            mainHandler.post(() -> {
+                // 同一数据源重新订阅也必须拒绝旧订阅已排队的结果。
+                if (!isCleared && token == shiftSourceToken) selectedShift.setValue(shift);
+            });
+        };
         currentShiftLiveData.observeForever(shiftObserver);
     }
 
@@ -105,36 +98,32 @@ public class HomeViewModel extends AndroidViewModel {
                         @Override
                         public void onSuccess() {
                             mainHandler.post(() -> {
-                                try {
-                                    isRefreshing = true;
-                                    LocalDate shiftDate = LocalDate.parse(shift.getDate(), dateFormatter);
-                                    refreshAllData(shiftDate);
-                                } finally {
-                                    isRefreshing = false;
-                                }
+                                if (!isCleared) refreshAllData();
                             });
                         }
 
                         @Override
                         public void onError(String error) {
-                            mainHandler.post(() -> errorMessage.setValue(error));
+                            mainHandler.post(() -> {
+                                if (!isCleared) errorMessage.setValue(error);
+                            });
                         }
                     });
         } catch (Exception e) {
-            mainHandler.post(() -> errorMessage.setValue("error_save_shift"));
+            mainHandler.post(() -> {
+                if (!isCleared) errorMessage.setValue("error_save_shift");
+            });
         }
     }
 
-    private void refreshAllData(LocalDate date) {
-        if (date == null)
-            return;
-
-        YearMonth month = YearMonth.from(date);
-        updateMonthShiftsObserver(month);
-        updateSelectedShiftObserver(date.format(dateFormatter));
+    private void refreshAllData() {
+        // 写入结束时刷新当前浏览月和选日，不回到写入发生的日期。
+        if (currentMonth != null) updateMonthShiftsObserver(currentMonth);
+        if (currentDate != null) updateSelectedShiftObserver(currentDate.format(dateFormatter));
     }
 
     private void updateMonthShiftsObserver(YearMonth month) {
+        long token = ++monthSourceToken;
         String startDate = month.atDay(1).format(dateFormatter);
         String endDate = month.atEndOfMonth().format(dateFormatter);
 
@@ -143,16 +132,32 @@ public class HomeViewModel extends AndroidViewModel {
         }
 
         currentMonthShiftsLiveData = shiftRepository.getShiftsBetween(startDate, endDate);
+        monthShiftsObserver = shifts -> {
+            if (isCleared || token != monthSourceToken) return;
+            mainHandler.post(() -> {
+                if (!isCleared && token == monthSourceToken) monthShifts.setValue(shifts);
+            });
+        };
         currentMonthShiftsLiveData.observeForever(monthShiftsObserver);
     }
 
     public void loadMonthShifts(YearMonth month) {
-        if (month == null || isRefreshing || (currentMonth != null && currentMonth.equals(month))) {
+        if (month == null || isCleared || month.equals(currentMonth)) {
             return;
         }
 
         currentMonth = month;
         updateMonthShiftsObserver(month);
+    }
+
+    @Nullable
+    public YearMonth getCurrentMonth() {
+        return currentMonth;
+    }
+
+    @Nullable
+    public LocalDate getCurrentDate() {
+        return currentDate;
     }
 
     public LiveData<Shift> getSelectedShift() {
@@ -173,19 +178,17 @@ public class HomeViewModel extends AndroidViewModel {
             @Override
             public void onSuccess() {
                 mainHandler.post(() -> {
-                    try {
-                        isRefreshing = true;
-                        refreshAllData(date);
-                    } finally {
-                        isRefreshing = false;
-                    }
+                    if (isCleared) return;
+                    refreshAllData();
                     statusMessage.setValue(R.string.shift_deleted);
                 });
             }
 
             @Override
             public void onError(String error) {
-                mainHandler.post(() -> statusMessage.setValue(R.string.delete_shift_failed));
+                mainHandler.post(() -> {
+                    if (!isCleared) statusMessage.setValue(R.string.delete_shift_failed);
+                });
             }
         });
     }
@@ -204,6 +207,9 @@ public class HomeViewModel extends AndroidViewModel {
 
     @Override
     protected void onCleared() {
+        isCleared = true;
+        shiftSourceToken++;
+        monthSourceToken++;
         super.onCleared();
         mainHandler.removeCallbacksAndMessages(null);
         if (currentShiftLiveData != null) {

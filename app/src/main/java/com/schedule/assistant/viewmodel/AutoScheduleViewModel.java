@@ -31,6 +31,9 @@ import java.time.format.DateTimeParseException;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
+import java.util.Map;
+import java.util.LinkedHashMap;
+import java.util.Arrays;
 
 public class AutoScheduleViewModel extends AndroidViewModel {
     public static final class State {
@@ -91,6 +94,7 @@ public class AutoScheduleViewModel extends AndroidViewModel {
     private long defaultTemplateId;
     private List<ScheduleRule> templates = Collections.emptyList();
     private List<ShiftTypeEntity> shiftTypes;
+    private Map<Long, List<Object>> typeContents;
     private boolean initialized;
     private boolean previewing;
     private boolean applying;
@@ -144,15 +148,29 @@ public class AutoScheduleViewModel extends AndroidViewModel {
     }
 
     public void updateShiftTypes(List<ShiftTypeEntity> types) {
-        if (!Objects.equals(shiftTypes, types)) {
-            shiftTypes = types;
+        Map<Long, List<Object>> contents = shiftTypeContents(types);
+        boolean contentChanged = !Objects.equals(typeContents, contents);
+        shiftTypes = types;
+        typeContents = contents;
+        if (contentChanged) {
             builtIn = builtInWeek(types);
             if (session.getPreview() != null || previewing) {
                 session.ruleChanged();
                 error = R.string.schedule_rule_preview_stale;
             }
-            publish();
         }
+        publish();
+    }
+
+    private static Map<Long, List<Object>> shiftTypeContents(List<ShiftTypeEntity> types) {
+        if (types == null) return null;
+        Map<Long, List<Object>> contents = new LinkedHashMap<>();
+        for (ShiftTypeEntity type : types) {
+            // Snapshot immutable content values; order and timestamps are display metadata.
+            contents.put(type.getId(), Arrays.asList(type.getName(), type.getStartTime(),
+                    type.getEndTime(), type.getColor(), type.isDefault(), type.getType()));
+        }
+        return contents;
     }
 
     public void selectTemplate(long id) {

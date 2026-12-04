@@ -29,6 +29,9 @@ public interface ShiftDao {
     @Query("SELECT * FROM shifts WHERE date >= :startDate AND date <= :endDate ORDER BY date, id")
     List<Shift> getShiftsBetweenSync(String startDate, String endDate);
 
+    @Query("SELECT * FROM shifts WHERE date IN (:dates) ORDER BY date ASC, id ASC")
+    List<Shift> getShiftsByDatesSync(List<String> dates);
+
     @Query("SELECT * FROM shifts WHERE date = :date")
     LiveData<Shift> getShiftByDate(String date);
 

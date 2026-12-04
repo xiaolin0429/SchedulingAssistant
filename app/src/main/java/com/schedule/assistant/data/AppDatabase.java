@@ -1,9 +1,13 @@
 package com.schedule.assistant.data;
 
 import android.content.Context;
+import android.database.Cursor;
+import androidx.annotation.NonNull;
 import androidx.room.Database;
 import androidx.room.RoomDatabase;
 import androidx.room.TypeConverters;
+import androidx.room.migration.Migration;
+import androidx.sqlite.db.SupportSQLiteDatabase;
 import com.schedule.assistant.data.dao.AlarmDao;
 import com.schedule.assistant.data.dao.ScheduleRuleDao;
 import com.schedule.assistant.data.dao.ShiftDao;
@@ -28,10 +32,25 @@ import java.util.concurrent.Executors;
  * 使用单例模式管理数据库实例
  */
 @Database(entities = { Shift.class, ShiftTemplate.class, ShiftTypeEntity.class, AlarmEntity.class,
-        UserProfile.class, UserSettings.class, ScheduleRuleRecord.class }, version = 106, exportSchema = false)
+        UserProfile.class, UserSettings.class, ScheduleRuleRecord.class }, version = 107, exportSchema = false)
 @TypeConverters({ DateConverter.class, ShiftTypeConverter.class })
 public abstract class AppDatabase extends RoomDatabase {
     private static volatile AppDatabase INSTANCE;
+
+    public static final Migration MIGRATION_106_107 = new Migration(106, 107) {
+        @Override
+        public void migrate(@NonNull SupportSQLiteDatabase database) {
+            database.execSQL("ALTER TABLE shift_types ADD COLUMN sortOrder INTEGER DEFAULT 0");
+            try (Cursor cursor = database.query(
+                    "SELECT id FROM shift_types ORDER BY updateTime DESC, id ASC")) {
+                int order = 0;
+                while (cursor.moveToNext()) {
+                    database.execSQL("UPDATE shift_types SET sortOrder = ? WHERE id = ?",
+                            new Object[] {order++, cursor.getLong(0)});
+                }
+            }
+        }
+    };
 
     // 创建固定大小的线程池用于数据库写入操作
     private static final int NUMBER_OF_THREADS = 4;
@@ -61,7 +80,8 @@ public abstract class AppDatabase extends RoomDatabase {
             synchronized (AppDatabase.class) {
                 if (INSTANCE == null) {
                     // 生产模式：使用迁移策略
-                    INSTANCE = DatabaseBuilderFactory.getProductionDatabaseBuilder(context).build();
+                    INSTANCE = DatabaseBuilderFactory.getProductionDatabaseBuilder(context)
+                            .addMigrations(MIGRATION_106_107).build();
 
                     /*
                      * 开发模式：使用fallbackToDestructiveMigration

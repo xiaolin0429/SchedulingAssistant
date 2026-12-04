@@ -2,6 +2,7 @@ package com.schedule.assistant.data.entity;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.room.ColumnInfo;
 import androidx.room.Entity;
 import androidx.room.PrimaryKey;
 import androidx.room.Ignore;
@@ -33,6 +34,10 @@ public class ShiftTypeEntity {
     private long updateTime; // 更新时间
     @SerializedName("h")
     private ShiftType type; // 班次类型
+    @Nullable
+    @ColumnInfo(defaultValue = "0")
+    @SerializedName("i")
+    private Integer sortOrder;
 
     public ShiftTypeEntity(@NonNull String name, String startTime, String endTime, int color) {
         this.name = name;
@@ -106,6 +111,15 @@ public class ShiftTypeEntity {
 
     public void setUpdateTime(long updateTime) {
         this.updateTime = updateTime;
+    }
+
+    @Nullable
+    public Integer getSortOrder() {
+        return sortOrder;
+    }
+
+    public void setSortOrder(@Nullable Integer sortOrder) {
+        this.sortOrder = sortOrder;
     }
 
     public ShiftType getType() {

@@ -17,6 +17,7 @@ import java.util.concurrent.Executors;
 public class ShiftRepository {
     private static final String TAG = "ShiftRepository";
     private final ShiftDao shiftDao;
+    private final BatchScheduleApplication batchApplication;
     private final ExecutorService executorService;
     private RepositoryCallback callback;
 
@@ -27,8 +28,12 @@ public class ShiftRepository {
     }
 
     public ShiftRepository(Application application) {
-        AppDatabase db = AppDatabase.getDatabase(application);
+        this(AppDatabase.getDatabase(application));
+    }
+
+    public ShiftRepository(AppDatabase db) {
         shiftDao = db.shiftDao();
+        batchApplication = new BatchScheduleApplication(db);
         executorService = Executors.newSingleThreadExecutor();
     }
 
@@ -260,6 +265,55 @@ public class ShiftRepository {
                 });
             }
         });
+    }
+
+    public interface BatchPreviewCallback {
+        void onSuccess(BatchScheduleApplication.Preview preview);
+        void onError(String error);
+    }
+
+    public interface BatchConfirmCallback {
+        void onSuccess(BatchScheduleApplication.Summary summary);
+        void onError(String error);
+    }
+
+    public void previewBatchSchedule(BatchScheduleApplication.Request request,
+            BatchPreviewCallback callback) {
+        Handler main = new Handler(Looper.getMainLooper());
+        executorService.execute(() -> {
+            BatchScheduleApplication.Preview preview;
+            try {
+                preview = batchApplication.preview(request);
+            } catch (Exception e) {
+                Log.e(TAG, "Error previewing batch schedule", e);
+                if (callback != null) main.post(() -> callback.onError(batchError(e)));
+                return;
+            }
+            if (callback != null) main.post(() -> callback.onSuccess(preview));
+        });
+    }
+
+    public void confirmBatchSchedule(BatchScheduleApplication.Preview preview,
+            BatchConfirmCallback callback) {
+        Handler main = new Handler(Looper.getMainLooper());
+        executorService.execute(() -> {
+            BatchScheduleApplication.Summary summary;
+            try {
+                summary = batchApplication.apply(preview);
+            } catch (Exception e) {
+                Log.e(TAG, "Error confirming batch schedule", e);
+                if (callback != null) main.post(() -> callback.onError(batchError(e)));
+                return;
+            }
+            if (callback != null) main.post(() -> callback.onSuccess(summary));
+        });
+    }
+
+    private static String batchError(Exception failure) {
+        if (failure instanceof IllegalArgumentException || failure instanceof IllegalStateException) {
+            return failure.getMessage() != null ? failure.getMessage() : "请重新预览后再确认";
+        }
+        return "批量排班失败，原排班已保留，请重试";
     }
 
     public interface OnShiftLoadedCallback {

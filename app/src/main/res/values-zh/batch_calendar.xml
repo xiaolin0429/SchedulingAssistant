@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="batch_calendar_action">批量操作</string>
+    <string name="batch_calendar_select_month">全选本月</string>
+    <string name="batch_calendar_clear">清空</string>
+    <string name="batch_calendar_range">选择范围</string>
+    <string name="batch_calendar_count">已选 %1$d 天 · %2$d 个月</string>
+    <string name="batch_calendar_select_hint">点选日历日期，可跨月选择</string>
+    <string name="batch_calendar_choose_type">选择班次</string>
+    <string name="batch_calendar_exit">退出多选</string>
+    <string name="batch_calendar_discard_title">放弃并退出？</string>
+    <string name="batch_calendar_discard_body">已选日期和排班设置将被清除。</string>
+    <string name="batch_calendar_discard">放弃并退出</string>
+    <string name="batch_calendar_continue">继续操作</string>
+    <string name="batch_calendar_settings">批量排班</string>
+    <string name="batch_calendar_preview">逐日预览</string>
+    <string name="batch_calendar_preview_action">预览</string>
+    <string name="batch_calendar_back">返回</string>
+    <string name="batch_calendar_confirm">确认排班（%1$d 天）</string>
+    <string name="batch_calendar_no_writes">没有待写入日期，请返回调整</string>
+    <string name="batch_calendar_overwrite">覆盖冲突日期</string>
+    <string name="batch_calendar_default_hint">默认跳过已有排班，相同班次保持不变。</string>
+    <string name="batch_calendar_note_hint">请选择覆盖日的备注处理方式</string>
+    <string name="batch_calendar_keep">保留已有备注</string>
+    <string name="batch_calendar_replace">替换已有备注</string>
+    <string name="batch_calendar_empty">清空已有备注</string>
+    <string name="batch_calendar_new_note">输入替换备注（必填）</string>
+    <string name="batch_calendar_busy">处理中…</string>
+    <string name="batch_calendar_summary">新增 %1$d 天 · 覆盖 %2$d 天 · 跳过 %3$d 天 · 不变 %4$d 天</string>
+    <string name="batch_calendar_note_label">备注：%1$s</string>
+    <string name="batch_calendar_no_note">无</string>
+    <string name="batch_calendar_empty_day">无班次</string>
+</resources>

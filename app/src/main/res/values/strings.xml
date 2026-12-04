@@ -284,6 +284,7 @@
         • Fixed various UI issues\n
         • Performance improvements
     </string>
+    <string name="version_history_v140">1. Added batch scheduling on the calendar.\n2. Reorder shift types by dragging.\n3. Improved the home screen and schedule counts.\n4. Fixed known bugs.</string>
     <string name="version_history_v131">1. Improved auto-schedule rules and date picking.\n2. Date font size is adjustable in Settings.\n3. Fixed known bugs.</string>
     <string name="version_history_v130">1. Create weekly, repeating cycle, or monthly schedule templates.\n2. Open Auto Schedule with your default template and date fields, then preview changes.\n3. Keep existing shifts by default. When overwriting, choose to keep, replace, or clear notes.\n4. Save notes on unscheduled days and include rule templates in backups.</string>
     <string name="version_history_v123">1. Fixed backup and restore issues\n2. Improved notification reliability\n3. Added support for Android 14\n4. UI performance optimizations\n5. Bug fixes and improvements</string>
