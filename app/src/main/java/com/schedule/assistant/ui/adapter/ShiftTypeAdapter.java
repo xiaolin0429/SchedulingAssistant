@@ -1,193 +1,187 @@
 package com.schedule.assistant.ui.adapter;
 
-import android.util.Log;
+import android.os.SystemClock;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.DiffUtil;
-import androidx.recyclerview.widget.ListAdapter;
 import androidx.recyclerview.widget.RecyclerView;
-import com.schedule.assistant.R;
 import com.schedule.assistant.data.entity.ShiftTypeEntity;
 import com.schedule.assistant.databinding.ItemShiftTypeBinding;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import java.util.Objects;
 
-public class ShiftTypeAdapter extends ListAdapter<ShiftTypeEntity, ShiftTypeAdapter.ViewHolder> {
-    private static final String TAG = "ShiftTypeAdapter";
+public class ShiftTypeAdapter extends RecyclerView.Adapter<ShiftTypeAdapter.ViewHolder> {
     private final OnShiftTypeActionListener listener;
-    private ViewHolder currentOpenedItem = null;
+    private List<ShiftTypeEntity> items = Collections.emptyList();
+    private ViewHolder currentOpenedItem;
+    private long openedId = RecyclerView.NO_ID;
     private static final long DEBOUNCE_TIME = 300L;
-    private long lastClickTime = 0;
+    private long lastClickTime = -DEBOUNCE_TIME;
+    private boolean busy;
+    private boolean dragging;
 
     public ShiftTypeAdapter(OnShiftTypeActionListener listener) {
-        super(new DiffUtil.ItemCallback<>() {
-            @Override
-            public boolean areItemsTheSame(@NonNull ShiftTypeEntity oldItem, @NonNull ShiftTypeEntity newItem) {
-                return oldItem.getId() == newItem.getId();
-            }
+        this.listener = listener;
+        setHasStableIds(true);
+    }
 
-            @Override
-            public boolean areContentsTheSame(@NonNull ShiftTypeEntity oldItem, @NonNull ShiftTypeEntity newItem) {
-                return Objects.equals(oldItem.getName(), newItem.getName()) &&
-                        ((oldItem.getStartTime() == null && newItem.getStartTime() == null) ||
-                                (oldItem.getStartTime() != null && oldItem.getStartTime().equals(newItem.getStartTime()))) &&
-                        ((oldItem.getEndTime() == null && newItem.getEndTime() == null) ||
-                                (oldItem.getEndTime() != null && oldItem.getEndTime().equals(newItem.getEndTime()))) &&
-                        oldItem.getColor() == newItem.getColor();
+    public void submitList(List<ShiftTypeEntity> types) {
+        List<ShiftTypeEntity> old = items;
+        List<ShiftTypeEntity> next = new ArrayList<>(types);
+        DiffUtil.DiffResult diff = DiffUtil.calculateDiff(new DiffUtil.Callback() {
+            @Override public int getOldListSize() { return old.size(); }
+            @Override public int getNewListSize() { return next.size(); }
+            @Override public boolean areItemsTheSame(int before, int after) {
+                return old.get(before).getId() == next.get(after).getId();
+            }
+            @Override public boolean areContentsTheSame(int before, int after) {
+                ShiftTypeEntity left = old.get(before);
+                ShiftTypeEntity right = next.get(after);
+                return Objects.equals(left.getName(), right.getName())
+                        && Objects.equals(left.getStartTime(), right.getStartTime())
+                        && Objects.equals(left.getEndTime(), right.getEndTime())
+                        && left.getColor() == right.getColor()
+                        && left.isDefault() == right.isDefault();
             }
         });
-        this.listener = listener;
+        items = next;
+        diff.dispatchUpdatesTo(this);
+        if (items.stream().noneMatch(type -> type.getId() == openedId)) closeOpenedItem();
+        // Positions, not just content, determine which alternative move is enabled.
+        notifyItemRangeChanged(0, items.size(), Boolean.TRUE);
     }
+
+    public void setBusy(boolean busy) {
+        if (this.busy == busy) return;
+        this.busy = busy;
+        notifyItemRangeChanged(0, items.size(), Boolean.TRUE);
+    }
+
+    public void setDragging(boolean dragging) {
+        if (this.dragging == dragging) return;
+        this.dragging = dragging;
+        if (dragging) closeOpenedItem();
+        notifyItemRangeChanged(0, items.size(), Boolean.TRUE);
+    }
+
+    @Override public long getItemId(int position) { return items.get(position).getId(); }
+    @Override public int getItemCount() { return items.size(); }
 
     @NonNull
-    @Override
-    public ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
-        ItemShiftTypeBinding binding = ItemShiftTypeBinding.inflate(
-            LayoutInflater.from(parent.getContext()), parent, false);
-        return new ViewHolder(binding);
+    @Override public ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+        return new ViewHolder(ItemShiftTypeBinding.inflate(
+                LayoutInflater.from(parent.getContext()), parent, false));
     }
 
-    @Override
-    public void onBindViewHolder(@NonNull ViewHolder holder, int position) {
-        holder.bind(getItem(position));
+    @Override public void onBindViewHolder(@NonNull ViewHolder holder, int position) {
+        holder.bind(items.get(position), position);
+    }
+
+    @Override public void onBindViewHolder(@NonNull ViewHolder holder, int position,
+            @NonNull List<Object> payloads) {
+        if (payloads.isEmpty()) holder.bind(items.get(position), position);
+        else holder.bindActions(items.get(position), position);
+    }
+
+    @Override public void onViewRecycled(@NonNull ViewHolder holder) {
+        if (currentOpenedItem == holder) currentOpenedItem = null;
+        super.onViewRecycled(holder);
     }
 
     public void closeOpenedItem() {
-        // 用于调试按钮状态变化，记录当前是否有打开的项目
-        //Log.d(TAG, "closeOpenedItem called, currentOpenedItem: " + (currentOpenedItem != null));
-        if (currentOpenedItem != null) {
-            currentOpenedItem.hideButtons();
-            currentOpenedItem = null;
-        }
+        openedId = RecyclerView.NO_ID;
+        if (currentOpenedItem != null) currentOpenedItem.hideButtons();
+        currentOpenedItem = null;
     }
 
-    class ViewHolder extends RecyclerView.ViewHolder {
+    private boolean acceptClick() {
+        long now = SystemClock.uptimeMillis();
+        if (busy || dragging || now - lastClickTime < DEBOUNCE_TIME) return false;
+        lastClickTime = now;
+        return true;
+    }
+
+    public class ViewHolder extends RecyclerView.ViewHolder {
         private final ItemShiftTypeBinding binding;
 
         ViewHolder(ItemShiftTypeBinding binding) {
             super(binding.getRoot());
             this.binding = binding;
-
-            // 设置整个卡片的点击事件
             binding.contentLayout.setOnClickListener(v -> {
-                long currentTime = System.currentTimeMillis();
-                if (currentTime - lastClickTime < DEBOUNCE_TIME) {
-                    // 用于调试防抖动逻辑
-                    //Log.d(TAG, "contentLayout click debounced");
-                    return;
-                }
-                lastClickTime = currentTime;
-
-                if (currentOpenedItem == this) {
-                    // 用于调试按钮状态切换
-                    //Log.d(TAG, "contentLayout closing current item");
-                    hideButtons();
-                    currentOpenedItem = null;
+                int position = getBindingAdapterPosition();
+                if (position == RecyclerView.NO_POSITION || !acceptClick()) return;
+                long id = ShiftTypeAdapter.this.getItemId(position);
+                if (openedId == id) {
+                    closeOpenedItem();
                 } else {
-                    // 用于调试按钮状态切换
-                    //Log.d(TAG, "contentLayout opening new item");
-                    if (currentOpenedItem != null) {
-                        currentOpenedItem.hideButtons();
-                    }
-                    showButtons();
+                    closeOpenedItem();
+                    openedId = id;
                     currentOpenedItem = this;
+                    binding.buttonLayout.setVisibility(View.VISIBLE);
                 }
             });
-
-            // 设置编辑按钮点击事件
             binding.editButton.setOnClickListener(v -> {
-                long currentTime = System.currentTimeMillis();
-                if (currentTime - lastClickTime < DEBOUNCE_TIME) {
-                    return;
-                }
-                lastClickTime = currentTime;
-
                 int position = getBindingAdapterPosition();
-                if (position != RecyclerView.NO_POSITION) {
-                    listener.onShiftTypeEdit(getItem(position));
-                    hideButtons();
-                    currentOpenedItem = null;
-                }
+                if (position == RecyclerView.NO_POSITION || !acceptClick()) return;
+                listener.onShiftTypeEdit(items.get(position));
+                closeOpenedItem();
             });
-
-            // 设置删除按钮点击事件
             binding.deleteButton.setOnClickListener(v -> {
-                // 用于调试删除按钮点击事件的触发
-                //Log.d(TAG, "deleteButton clicked");
-                long currentTime = System.currentTimeMillis();
-                if (currentTime - lastClickTime < DEBOUNCE_TIME) {
-                    // 用于调试防抖动逻辑
-                    //Log.d(TAG, "deleteButton click debounced");
-                    return;
-                }
-                lastClickTime = currentTime;
-
                 int position = getBindingAdapterPosition();
-                // 用于调试项目位置
-                //Log.d(TAG, "deleteButton position: " + position);
-                if (position != RecyclerView.NO_POSITION) {
-                    ShiftTypeEntity shiftType = getItem(position);
-                    // 用于调试班次类型信息和默认状态
-                    //Log.d(TAG, "deleteButton shiftType: " + shiftType.getName() + ", isDefault: " + shiftType.isDefault());
-                    if (shiftType.isDefault()) {
-                        // 用于调试默认班次类型的处理
-                        //Log.d(TAG, "deleteButton showing toast for default type");
-                        android.widget.Toast.makeText(
-                            v.getContext(),
-                            R.string.cannot_delete_default_shift_type,
-                            android.widget.Toast.LENGTH_SHORT
-                        ).show();
-                        hideButtons();
-                        currentOpenedItem = null;
-                        return;
-                    }
-                    // 用于调试删除操作的触发
-                    //Log.d(TAG, "deleteButton calling listener.onShiftTypeDelete");
-                    listener.onShiftTypeDelete(shiftType);
-                    hideButtons();
-                    currentOpenedItem = null;
-                }
+                if (position == RecyclerView.NO_POSITION || !acceptClick()
+                        || items.get(position).isDefault()) return;
+                listener.onShiftTypeDelete(items.get(position));
+                closeOpenedItem();
             });
+            binding.moveUpButton.setOnClickListener(v -> move(-1));
+            binding.moveDownButton.setOnClickListener(v -> move(1));
         }
 
-        void bind(ShiftTypeEntity shiftType) {
-            // 用于调试数据绑定过程
-            //Log.d(TAG, "binding shiftType: " + shiftType.getName() + ", isDefault: " + shiftType.isDefault());
+        private void move(int direction) {
+            int position = getBindingAdapterPosition();
+            if (position == RecyclerView.NO_POSITION || !acceptClick()) return;
+            int target = position + direction;
+            if (target < 0 || target >= items.size()) return;
+            listener.onShiftTypeMove(items.get(position), direction);
+        }
+
+        void bind(ShiftTypeEntity shiftType, int position) {
             binding.typeName.setText(shiftType.getName());
             if (shiftType.getStartTime() != null && shiftType.getEndTime() != null) {
-                binding.typeTime.setText(String.format("%s - %s", 
-                    shiftType.getStartTime(), shiftType.getEndTime()));
+                binding.typeTime.setText(String.format("%s - %s",
+                        shiftType.getStartTime(), shiftType.getEndTime()));
                 binding.typeTime.setVisibility(View.VISIBLE);
             } else {
                 binding.typeTime.setVisibility(View.GONE);
             }
-
             binding.colorIndicator.setBackgroundColor(shiftType.getColor());
-            
-            // 只设置透明度，不禁用按钮
+            binding.contentLayout.setContentDescription(shiftType.getName()
+                    + "，短按展开操作，长按拖动排序");
+            bindActions(shiftType, position);
+        }
+
+        void bindActions(ShiftTypeEntity shiftType, int position) {
+            boolean enabled = !busy && !dragging;
+            binding.editButton.setEnabled(enabled);
+            binding.deleteButton.setEnabled(enabled && !shiftType.isDefault());
             binding.deleteButton.setAlpha(shiftType.isDefault() ? 0.5f : 1.0f);
-            // 用于调试删除按钮状态
-            //Log.d(TAG, "deleteButton alpha: " + (shiftType.isDefault() ? 0.5f : 1.0f));
-
-            // 重置按钮状态
-            hideButtons();
-            if (currentOpenedItem == this) {
-                currentOpenedItem = null;
-            }
+            binding.moveUpButton.setEnabled(enabled && position > 0);
+            binding.moveDownButton.setEnabled(enabled && position < items.size() - 1);
+            binding.buttonLayout.setVisibility(openedId == shiftType.getId()
+                    ? View.VISIBLE : View.GONE);
+            if (openedId == shiftType.getId()) currentOpenedItem = this;
         }
 
-        void showButtons() {
-            binding.buttonLayout.setVisibility(View.VISIBLE);
-        }
-
-        void hideButtons() {
-            binding.buttonLayout.setVisibility(View.GONE);
-        }
+        void hideButtons() { binding.buttonLayout.setVisibility(View.GONE); }
     }
 
     public interface OnShiftTypeActionListener {
         void onShiftTypeEdit(ShiftTypeEntity shiftType);
         void onShiftTypeDelete(ShiftTypeEntity shiftType);
+        default void onShiftTypeMove(ShiftTypeEntity shiftType, int direction) {}
     }
 }

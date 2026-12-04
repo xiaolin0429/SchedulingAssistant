@@ -6,11 +6,9 @@ import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Gravity;
-import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 import android.content.res.Configuration;
-import java.util.Calendar;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AlertDialog;
@@ -20,6 +18,13 @@ import androidx.lifecycle.Observer;
 import androidx.lifecycle.ViewModelProvider;
 import androidx.core.content.res.ResourcesCompat;
 import androidx.navigation.Navigation;
+import androidx.activity.OnBackPressedCallback;
+import androidx.core.util.Pair;
+import com.google.android.material.datepicker.CalendarConstraints;
+import com.google.android.material.datepicker.CompositeDateValidator;
+import com.google.android.material.datepicker.DateValidatorPointBackward;
+import com.google.android.material.datepicker.DateValidatorPointForward;
+import com.google.android.material.datepicker.MaterialDatePicker;
 
 import com.kizitonwose.calendarview.model.CalendarDay;
 import com.schedule.assistant.R;
@@ -41,18 +46,30 @@ import java.time.format.DateTimeFormatter;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.text.SimpleDateFormat;
+import java.util.Collections;
 import java.util.Locale;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.Arrays;
 import com.schedule.assistant.utils.LocaleHelper;
 
 public class HomeFragment extends Fragment implements CalendarDayBinder.OnDayClickListener {
     private FragmentHomeBinding binding;
     private HomeViewModel viewModel;
     private LocalDate selectedDate;
-    private SimpleDateFormat yearMonthFormat; // 添加日期格式化器
+    private DateTimeFormatter yearMonthFormat;
     private final DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyy-MM-dd");
     private CalendarDayBinder calendarDayBinder;
     private CalendarHeaderBinder calendarHeaderBinder;
+    private List<Shift> monthShifts = Collections.emptyList();
+    private List<ShiftTypeEntity> shiftTypes = Collections.emptyList();
+    private Shift selectedShift;
+    private static final String STATE_SELECTED_DATE = "home_selected_date";
+    private static final String STATE_MONTH = "home_month";
+    private static final String RANGE_TAG = "home_batch_range";
+    private HomeBatchViewModel batchModel;
+    private HomeBatchSheet batchSheet;
+    private OnBackPressedCallback batchBack;
 
     /**
      * 更新日期格式化器
@@ -62,21 +79,21 @@ public class HomeFragment extends Fragment implements CalendarDayBinder.OnDayCli
         String pattern = getString(R.string.date_format_year_month);
         // 使用 LocaleHelper 获取正确的 Locale
         Locale currentLocale = LocaleHelper.getCurrentLocale(requireContext());
-        yearMonthFormat = new SimpleDateFormat(pattern, currentLocale);
+        yearMonthFormat = DateTimeFormatter.ofPattern(pattern, currentLocale);
+        renderMonthTitle();
+    }
 
-        // 如果当前显示的月份不为空，则刷新显示
-        if (selectedDate != null) {
-            Calendar calendar = Calendar.getInstance();
-            calendar.set(Calendar.YEAR, selectedDate.getYear());
-            calendar.set(Calendar.MONTH, selectedDate.getMonthValue() - 1);
-            binding.yearMonthText.setText(yearMonthFormat.format(calendar.getTime()));
-        }
+    private void renderMonthTitle() {
+        if (binding == null || viewModel == null) return;
+        YearMonth month = viewModel.getCurrentMonth();
+        if (month != null) binding.yearMonthText.setText(month.atDay(1).format(yearMonthFormat));
     }
 
     @Override
     public void onConfigurationChanged(@NonNull Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
         updateDateFormats();
+        if (binding != null && calendarDayBinder != null) updateCalendarDayHeight();
     }
 
     @Override
@@ -97,11 +114,29 @@ public class HomeFragment extends Fragment implements CalendarDayBinder.OnDayCli
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
         viewModel = new ViewModelProvider(this).get(HomeViewModel.class);
+        batchModel = new ViewModelProvider(this).get(HomeBatchViewModel.class);
+        batchModel.restore(savedInstanceState);
+        if (viewModel.getCurrentMonth() == null && savedInstanceState != null) {
+            String month = savedInstanceState.getString(STATE_MONTH);
+            if (month != null) viewModel.loadMonthShifts(YearMonth.parse(month));
+        }
+        if (selectedDate == null) {
+            selectedDate = viewModel.getCurrentDate();
+            if (selectedDate == null) {
+                String restored = savedInstanceState == null ? null
+                        : savedInstanceState.getString(STATE_SELECTED_DATE);
+                selectedDate = restored == null ? LocalDate.now() : LocalDate.parse(restored);
+            }
+        }
+        selectedShift = viewModel.getSelectedShift().getValue();
 
         setupCalendarView();
         setupButtons();
         observeViewModel();
         observeDateFontSize();
+        calendarDayBinder.setSelectedDate(selectedDate);
+        viewModel.selectDate(selectedDate);
+        setupBatchMode();
     }
 
     private void setupCalendarView() {
@@ -114,9 +149,10 @@ public class HomeFragment extends Fragment implements CalendarDayBinder.OnDayCli
         binding.calendarView.setMonthHeaderBinder(calendarHeaderBinder);
 
         // 设置日历范围
-        YearMonth currentMonth = YearMonth.now();
-        YearMonth firstMonth = currentMonth.minusMonths(6);
-        YearMonth lastMonth = currentMonth.plusMonths(6);
+        YearMonth currentMonth = viewModel.getCurrentMonth();
+        if (currentMonth == null) currentMonth = YearMonth.now();
+        YearMonth firstMonth = YearMonth.from(batchModel.getDraft().getFirst());
+        YearMonth lastMonth = YearMonth.from(batchModel.getDraft().getLast());
         binding.calendarView.setup(firstMonth, lastMonth, DayOfWeek.SUNDAY);
         binding.calendarView.scrollToMonth(currentMonth);
 
@@ -126,13 +162,9 @@ public class HomeFragment extends Fragment implements CalendarDayBinder.OnDayCli
                 // 转换 CalendarMonth 到 YearMonth
                 YearMonth month = YearMonth.of(calendarMonth.getYear(), calendarMonth.getMonth());
 
-                Calendar calendar = Calendar.getInstance();
-                calendar.set(Calendar.YEAR, month.getYear());
-                calendar.set(Calendar.MONTH, month.getMonthValue() - 1);
-                binding.yearMonthText.setText(yearMonthFormat.format(calendar.getTime()));
-
                 // 加载新月份的数据
                 viewModel.loadMonthShifts(month);
+                renderMonthTitle();
             }
             return null;
         });
@@ -140,13 +172,7 @@ public class HomeFragment extends Fragment implements CalendarDayBinder.OnDayCli
         // 初始化时加载当前月份的数据
         viewModel.loadMonthShifts(currentMonth);
 
-        // 初始化年月显示
-        if (binding != null) {
-            Calendar calendar = Calendar.getInstance();
-            calendar.set(Calendar.YEAR, currentMonth.getYear());
-            calendar.set(Calendar.MONTH, currentMonth.getMonthValue() - 1);
-            binding.yearMonthText.setText(yearMonthFormat.format(calendar.getTime()));
-        }
+        renderMonthTitle();
     }
 
     private void setupButtons() {
@@ -162,7 +188,9 @@ public class HomeFragment extends Fragment implements CalendarDayBinder.OnDayCli
 
         binding.settingsButton.setOnClickListener(v -> {
             // 导航到设置页面
-            Navigation.findNavController(v).navigate(R.id.action_navigation_home_to_settingsFragment);
+            Runnable navigate = () -> Navigation.findNavController(v)
+                    .navigate(R.id.action_navigation_home_to_settingsFragment);
+            if (requestBatchExit(navigate)) navigate.run();
         });
 
         // 设置底部功能按钮
@@ -187,12 +215,139 @@ public class HomeFragment extends Fragment implements CalendarDayBinder.OnDayCli
         });
 
         binding.nextShiftButton.setOnClickListener(v -> {
-            // TODO: 实现第二班次功能
+            batchModel.getDraft().enter();
+            batchModel.changed();
         });
 
         binding.deleteShiftButton.setEnabled(false);
         binding.deleteShiftButton.setOnClickListener(v -> confirmDeleteShift());
     }
+
+    private void setupBatchMode() {
+        batchBack = new OnBackPressedCallback(false) {
+            @Override public void handleOnBackPressed() { requestBatchExit(() -> {}); }
+        };
+        requireActivity().getOnBackPressedDispatcher().addCallback(getViewLifecycleOwner(), batchBack);
+        binding.batchSelectMonth.setOnClickListener(v -> {
+            if (batchModel.isBusy()) return;
+            batchModel.getDraft().selectMonth(viewModel.getCurrentMonth());
+            batchModel.changed();
+        });
+        binding.batchClear.setOnClickListener(v -> {
+            if (batchModel.isBusy()) return;
+            batchModel.getDraft().clearDates();
+            batchModel.changed();
+        });
+        binding.batchRange.setOnClickListener(v -> showBatchRange());
+        binding.batchExit.setOnClickListener(v -> requestBatchExit(() -> {}));
+        binding.batchChooseType.setOnClickListener(v -> {
+            if (batchModel.isBusy()) return;
+            if (batchSheet != null) batchSheet.dispose();
+            batchSheet = new HomeBatchSheet(this, batchModel, () -> shiftTypes);
+            batchSheet.show();
+        });
+        attachRangeListener();
+        batchModel.getChanges().observe(getViewLifecycleOwner(), change -> {
+            renderBatchMode();
+            if (batchSheet != null) batchSheet.refresh();
+            String message = batchModel.takeMessage();
+            if (message != null) Toast.makeText(requireContext(), message, Toast.LENGTH_LONG).show();
+        });
+        renderBatchMode();
+    }
+
+    private void renderBatchMode() {
+        if (binding == null || batchModel == null) return;
+        BatchSelectionDraft draft = batchModel.getDraft();
+        boolean active = draft.isActive();
+        boolean busy = batchModel.isBusy();
+        batchBack.setEnabled(active);
+        binding.todayShiftCard.setVisibility(active ? View.GONE : View.VISIBLE);
+        binding.batchSelectionCard.setVisibility(active ? View.VISIBLE : View.GONE);
+        binding.batchFooter.setVisibility(active ? View.VISIBLE : View.GONE);
+        binding.batchSelectedCount.setText(getString(R.string.batch_calendar_count,
+                draft.getDates().size(), draft.getMonthCount()));
+        binding.batchChooseType.setEnabled(!busy && !draft.getDates().isEmpty());
+        binding.batchSelectMonth.setEnabled(!busy);
+        binding.batchClear.setEnabled(!busy && !draft.getDates().isEmpty());
+        binding.batchRange.setEnabled(!busy);
+        binding.batchExit.setEnabled(!busy);
+        binding.settingsButton.setEnabled(!busy);
+        calendarDayBinder.setBatchSelection(active, draft.getDates());
+        binding.calendarView.notifyCalendarChanged();
+        FragmentHomeBinding current = binding;
+        current.batchFooter.post(() -> {
+            if (binding != current) return;
+            ViewGroup.MarginLayoutParams params =
+                    (ViewGroup.MarginLayoutParams) current.homeScroll.getLayoutParams();
+            int margin = active ? current.batchFooter.getHeight() : 0;
+            if (params.bottomMargin != margin) {
+                params.bottomMargin = margin;
+                current.homeScroll.setLayoutParams(params);
+            }
+        });
+    }
+
+    /** 返回 false 表示已拦截离开；授权放弃后执行续接动作。 */
+    public boolean requestBatchExit(Runnable afterExit) {
+        if (batchModel == null || !batchModel.getDraft().isActive()) return true;
+        if (batchModel.isBusy()) return false;
+        if (!batchModel.getDraft().hasDraft()) {
+            batchModel.getDraft().exit();
+            batchModel.changed();
+            return true;
+        }
+        new AlertDialog.Builder(requireContext())
+                .setTitle(R.string.batch_calendar_discard_title)
+                .setMessage(R.string.batch_calendar_discard_body)
+                .setNegativeButton(R.string.batch_calendar_continue, null)
+                .setPositiveButton(R.string.batch_calendar_discard, (dialog, which) -> {
+                    batchModel.getDraft().exit();
+                    batchModel.changed();
+                    afterExit.run();
+                }).show();
+        return false;
+    }
+
+    private void showBatchRange() {
+        if (batchModel.isBusy()) return;
+        BatchSelectionDraft draft = batchModel.getDraft();
+        long first = utc(draft.getFirst());
+        long last = utc(draft.getLast());
+        CalendarConstraints constraints = new CalendarConstraints.Builder()
+                .setStart(first).setEnd(last).setOpenAt(utc(viewModel.getCurrentMonth().atDay(1)))
+                .setValidator(CompositeDateValidator.allOf(Arrays.asList(
+                        DateValidatorPointForward.from(first), DateValidatorPointBackward.before(last))))
+                .build();
+        MaterialDatePicker<Pair<Long, Long>> picker = MaterialDatePicker.Builder.dateRangePicker()
+                .setTitleText(R.string.batch_calendar_range).setCalendarConstraints(constraints).build();
+        picker.addOnPositiveButtonClickListener(this::addBatchRange);
+        picker.show(getChildFragmentManager(), RANGE_TAG);
+    }
+
+    @SuppressWarnings("unchecked")
+    private void attachRangeListener() {
+        Fragment picker = getChildFragmentManager().findFragmentByTag(RANGE_TAG);
+        if (picker instanceof MaterialDatePicker) {
+            MaterialDatePicker<Pair<Long, Long>> range = (MaterialDatePicker<Pair<Long, Long>>) picker;
+            range.clearOnPositiveButtonClickListeners();
+            range.addOnPositiveButtonClickListener(this::addBatchRange);
+        }
+    }
+
+    private void addBatchRange(Pair<Long, Long> range) {
+        if (range == null || range.first == null || range.second == null || batchModel.isBusy()) return;
+        try {
+            batchModel.getDraft().addRange(
+                    Instant.ofEpochMilli(range.first).atZone(ZoneOffset.UTC).toLocalDate(),
+                    Instant.ofEpochMilli(range.second).atZone(ZoneOffset.UTC).toLocalDate());
+            batchModel.changed();
+        } catch (IllegalArgumentException error) {
+            Toast.makeText(requireContext(), error.getMessage(), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private static long utc(LocalDate date) { return date.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(); }
 
     private void confirmDeleteShift() {
         LocalDate date = selectedDate;
@@ -218,6 +373,7 @@ public class HomeFragment extends Fragment implements CalendarDayBinder.OnDayCli
                     int index = DateFontScale.clamp(size);
                     calendarDayBinder.setDateFontSize(index);
                     calendarHeaderBinder.setDateFontSize(index);
+                    updateCalendarDayHeight();
                     binding.calendarView.notifyCalendarChanged();
                     if (selectedDate != null) {
                         binding.calendarView.notifyDateChanged(selectedDate);
@@ -225,9 +381,31 @@ public class HomeFragment extends Fragment implements CalendarDayBinder.OnDayCli
                 });
     }
 
+    private void updateCalendarDayHeight() {
+        View sample = getLayoutInflater().inflate(R.layout.home_calendar_day, null);
+        CalendarDayBinder.DayViewContainer holder = calendarDayBinder.create(sample);
+        calendarDayBinder.bind(holder, new CalendarDay(LocalDate.now(),
+                com.kizitonwose.calendarview.model.DayOwner.THIS_MONTH));
+        holder.shiftText.setText("班");
+        sample.measure(View.MeasureSpec.makeMeasureSpec(
+                Math.round(80 * getResources().getDisplayMetrics().density), View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        binding.calendarView.setDaySize(
+                com.kizitonwose.calendarview.CalendarView.Companion.sizeAutoWidth(sample.getMeasuredHeight()));
+    }
+
     private void observeViewModel() {
+        viewModel.getAllShiftTypes().observe(getViewLifecycleOwner(), types -> {
+            shiftTypes = types != null ? types : Collections.emptyList();
+            calendarDayBinder.setShiftTypes(shiftTypes);
+            binding.calendarView.notifyCalendarChanged();
+            updateShiftCounts();
+            updateTodayShiftInfo(selectedShift);
+            if (batchSheet != null) batchSheet.typesChanged();
+        });
         // 观察选中日期的排班信息
         viewModel.getSelectedShift().observe(getViewLifecycleOwner(), shift -> {
+            selectedShift = shift;
             updateTodayShiftInfo(shift);
             // 确保日历视图也更新
             if (selectedDate != null) {
@@ -237,28 +415,18 @@ public class HomeFragment extends Fragment implements CalendarDayBinder.OnDayCli
 
         // 观察月度排班信息
         viewModel.getMonthShifts().observe(getViewLifecycleOwner(), shifts -> {
-            if (shifts != null) {
-                Map<String, Shift> shiftsMap = new HashMap<>();
-                for (Shift shift : shifts) {
-                    shiftsMap.put(shift.getDate(), shift);
-                }
-                calendarDayBinder.updateShifts(shiftsMap);
-                // 强制刷新整个日历视图
-                binding.calendarView.notifyCalendarChanged();
-                // 如果有选中日期，确保它被正确高亮
-                if (selectedDate != null) {
-                    binding.calendarView.notifyDateChanged(selectedDate);
-                }
-                updateShiftCounts(shifts);
-
-                // 更新年月显示
-                if (selectedDate != null) {
-                    Calendar calendar = Calendar.getInstance();
-                    calendar.set(Calendar.YEAR, selectedDate.getYear());
-                    calendar.set(Calendar.MONTH, selectedDate.getMonthValue() - 1);
-                    binding.yearMonthText.setText(yearMonthFormat.format(calendar.getTime()));
-                }
+            monthShifts = shifts != null ? shifts : Collections.emptyList();
+            Map<String, Shift> shiftsMap = new HashMap<>();
+            for (Shift shift : monthShifts) {
+                shiftsMap.put(shift.getDate(), shift);
             }
+            calendarDayBinder.updateShifts(shiftsMap);
+            binding.calendarView.notifyCalendarChanged();
+            if (selectedDate != null) {
+                binding.calendarView.notifyDateChanged(selectedDate);
+            }
+            updateShiftCounts();
+            renderMonthTitle();
         });
 
         // 观察错误消息
@@ -275,78 +443,46 @@ public class HomeFragment extends Fragment implements CalendarDayBinder.OnDayCli
         });
     }
 
-    private void updateShiftCounts(List<Shift> shifts) {
-        if (shifts == null)
-            return;
-
-        // 使用Map统计每种班次类型的数量
-        Map<Long, Integer> typeCountMap = new HashMap<>();
-
-        // 统计每种班次类型的数量
-        for (Shift shift : shifts) {
-            if (shift.getType() == ShiftType.CUSTOM) {
-                long typeId = shift.getShiftTypeId();
-                typeCountMap.merge(typeId, 1, Integer::sum);
+    private void updateShiftCounts() {
+        Map<Long, Integer> typeCountMap = HomeShiftCounts.count(monthShifts, shiftTypes);
+        HomeFlowLayout container = binding.shiftCountContainer;
+        container.removeAllViews();
+        for (ShiftTypeEntity shiftType : shiftTypes) {
+            int count = typeCountMap.getOrDefault(shiftType.getId(), 0);
+            TextView countView = new TextView(requireContext());
+            countView.setLayoutParams(new ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            countView.setText(getString(R.string.shift_count_format, shiftType.getName(), count));
+            countView.setTextSize(14);
+            int[] attrs = new int[] { android.R.attr.textColorPrimary };
+            android.content.res.TypedArray ta = requireContext().obtainStyledAttributes(attrs);
+            try {
+                countView.setTextColor(ta.getColor(0, getResources().getColor(R.color.black, null)));
+            } finally {
+                ta.recycle();
             }
+            Drawable circle = ResourcesCompat.getDrawable(getResources(), R.drawable.ic_circle_green, null);
+            if (circle != null) {
+                circle = circle.mutate();
+                circle.setTint(shiftType.getColor());
+                countView.setCompoundDrawablesRelativeWithIntrinsicBounds(circle, null, null, null);
+                countView.setCompoundDrawablePadding(
+                        getResources().getDimensionPixelSize(R.dimen.spacing_small));
+            }
+            countView.setGravity(Gravity.CENTER_VERTICAL);
+            container.addView(countView);
         }
-
-        // 获取所有班次类型并更新统计显示
-        viewModel.getAllShiftTypes().observe(getViewLifecycleOwner(), shiftTypes -> {
-            if (shiftTypes != null) {
-                // 获取统计容器
-                LinearLayout container = binding.shiftCountContainer;
-                // 清空容器
-                container.removeAllViews();
-
-                // 为每个班次类型创建并添加统计显示
-                for (ShiftTypeEntity shiftType : shiftTypes) {
-                    Integer count = typeCountMap.get(shiftType.getId());
-                    if (count == null)
-                        count = 0;
-
-                    // 创建新的TextView
-                    TextView countView = new TextView(requireContext());
-                    countView.setLayoutParams(new LinearLayout.LayoutParams(
-                            LinearLayout.LayoutParams.WRAP_CONTENT,
-                            LinearLayout.LayoutParams.WRAP_CONTENT));
-
-                    // 设置外边距
-                    if (container.getChildCount() > 0) {
-                        ((LinearLayout.LayoutParams) countView.getLayoutParams())
-                                .setMarginStart(getResources().getDimensionPixelSize(R.dimen.spacing_medium));
-                    }
-
-                    // 设置文本
-                    countView.setText(getString(R.string.shift_count_format, shiftType.getName(), count));
-                    countView.setTextSize(14);
-
-                    // 使用try-with-resources处理TypedArray
-                    int[] attrs = new int[] { android.R.attr.textColorPrimary };
-                    try (android.content.res.TypedArray ta = requireContext().obtainStyledAttributes(attrs)) {
-                        countView.setTextColor(ta.getColor(0, getResources().getColor(R.color.black, null)));
-                    }
-
-                    // 使用ResourcesCompat.getDrawable
-                    Drawable circle = ResourcesCompat.getDrawable(getResources(), R.drawable.ic_circle_green, null);
-                    if (circle != null) {
-                        circle.setTint(shiftType.getColor()); // 使用班次类型的颜色
-                        countView.setCompoundDrawablesWithIntrinsicBounds(circle, null, null, null);
-                        countView.setCompoundDrawablePadding(
-                                getResources().getDimensionPixelSize(R.dimen.spacing_small));
-                    }
-
-                    // 设置垂直居中
-                    countView.setGravity(Gravity.CENTER_VERTICAL);
-
-                    // 添加到容器
-                    container.addView(countView);
-                }
-            }
-        });
     }
 
     @Override
     public void onDayClick(CalendarDay day) {
+        if (batchModel != null && batchModel.getDraft().isActive()) {
+            if (!batchModel.isBusy()) {
+                batchModel.getDraft().toggle(day.getDate());
+                batchModel.changed();
+            }
+            return;
+        }
         LocalDate previousDate = selectedDate;
         selectedDate = day.getDate();
 
@@ -361,28 +497,22 @@ public class HomeFragment extends Fragment implements CalendarDayBinder.OnDayCli
             binding.calendarView.notifyDateChanged(previousDate);
         }
         binding.calendarView.notifyDateChanged(selectedDate);
-
-        // 强制刷新当前月份数据
-        viewModel.loadMonthShifts(YearMonth.from(selectedDate));
     }
 
     private void showShiftTypeDialog(LocalDate date) {
-        observeOnce(viewModel.getAllShiftTypes(), shiftTypes -> {
-            if (shiftTypes == null || shiftTypes.isEmpty()) {
-                Toast.makeText(requireContext(), R.string.no_shift_types_available, Toast.LENGTH_SHORT).show();
+        if (shiftTypes.isEmpty()) {
+            Toast.makeText(requireContext(), R.string.no_shift_types_available, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        List<ShiftTypeEntity> availableTypes = shiftTypes;
+        observeOnce(viewModel.getShiftForDate(date), existingShift -> {
+            if (existingShift == null) {
+                showShiftTypeSelectionDialog(date, availableTypes, null);
                 return;
             }
-
-            observeOnce(viewModel.getShiftForDate(date), existingShift -> {
-                if (existingShift == null) {
-                    showShiftTypeSelectionDialog(date, shiftTypes, null);
-                    return;
-                }
-
-                OverwriteNoteConfirmationDialog.show(requireContext(), R.string.edit_shift,
-                        getString(R.string.change_shift_confirm_message),
-                        replacementNote -> showShiftTypeSelectionDialog(date, shiftTypes, replacementNote));
-            });
+            OverwriteNoteConfirmationDialog.show(requireContext(), R.string.edit_shift,
+                    getString(R.string.change_shift_confirm_message),
+                    replacementNote -> showShiftTypeSelectionDialog(date, availableTypes, replacementNote));
         });
     }
 
@@ -416,7 +546,6 @@ public class HomeFragment extends Fragment implements CalendarDayBinder.OnDayCli
                     // 刷新日历显示
                     binding.calendarView.notifyCalendarChanged();
                     if (date.equals(selectedDate)) {
-                        viewModel.loadMonthShifts(YearMonth.from(date));
                         viewModel.selectDate(date);
                     }
                 })
@@ -426,8 +555,19 @@ public class HomeFragment extends Fragment implements CalendarDayBinder.OnDayCli
 
     @Override
     public void onDestroyView() {
+        if (batchSheet != null) { batchSheet.dispose(); batchSheet = null; }
+        if (batchModel != null) batchModel.invalidatePreview();
         super.onDestroyView();
         binding = null;
+    }
+
+    @Override
+    public void onSaveInstanceState(@NonNull Bundle outState) {
+        super.onSaveInstanceState(outState);
+        if (selectedDate != null) outState.putString(STATE_SELECTED_DATE, selectedDate.toString());
+        if (viewModel != null && viewModel.getCurrentMonth() != null)
+            outState.putString(STATE_MONTH, viewModel.getCurrentMonth().toString());
+        if (batchModel != null) batchModel.save(outState);
     }
 
     private void updateTodayShiftInfo(Shift shift) {
@@ -436,22 +576,15 @@ public class HomeFragment extends Fragment implements CalendarDayBinder.OnDayCli
             binding.shiftInfoLayout.setVisibility(View.VISIBLE);
             binding.noShiftText.setVisibility(View.GONE);
 
-            // 如果是自定义班次类型，从数据库获取名称
-            if (shift.getType() == ShiftType.CUSTOM) {
-                viewModel.getShiftTypeById(shift.getShiftTypeId()).observe(getViewLifecycleOwner(), shiftType -> {
-                    if (shiftType != null) {
-                        binding.shiftTypeText.setText(shiftType.getName());
-                        // 确保日历视图也更新
-                        if (selectedDate != null) {
-                            binding.calendarView.notifyDateChanged(selectedDate);
-                        }
-                    } else {
-                        binding.shiftTypeText.setText(getString(shift.getType().getNameResId()));
-                    }
-                });
-            } else {
-                binding.shiftTypeText.setText(getString(shift.getType().getNameResId()));
+            ShiftTypeEntity currentType = null;
+            for (ShiftTypeEntity type : shiftTypes) {
+                if (shift.getShiftTypeId() > 0 && type.getId() == shift.getShiftTypeId()) {
+                    currentType = type;
+                    break;
+                }
             }
+            binding.shiftTypeText.setText(currentType != null ? currentType.getName()
+                    : getString(shift.getType().getNameResId()));
 
             binding.shiftTimeText.setText(String.format("%s - %s",
                     shift.getStartTime(), shift.getEndTime()));

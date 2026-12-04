@@ -117,17 +117,14 @@ public class BatchScheduleTransactionTest {
     }
 
     @Test
-    public void refusesToOverwriteMultipleRowsOnOneDate() {
+    public void explicitReplacementMergesMultipleRowsOnOneDate() {
         dao.insert(dayShift(EXISTING_DATE, ORIGINAL_NOTE));
         dao.insert(dayShift(EXISTING_DATE, UNTOUCHED_NOTE));
-        List<Shift> before = dao.getShiftsBetweenSync(EXISTING_DATE, EXISTING_DATE);
-
-        try {
-            dao.replaceShiftsAtomically(Arrays.asList(nightShift(EXISTING_DATE)), REPLACEMENT_NOTE);
-            fail("Expected ambiguous shift date to be refused");
-        } catch (IllegalStateException expected) {
-            assertEquals(before, dao.getShiftsBetweenSync(EXISTING_DATE, EXISTING_DATE));
-        }
+        dao.replaceShiftsAtomically(Arrays.asList(nightShift(EXISTING_DATE)), REPLACEMENT_NOTE);
+        List<Shift> merged = dao.getShiftsBetweenSync(EXISTING_DATE, EXISTING_DATE);
+        assertEquals(1, merged.size());
+        assertNightShift(merged.get(0));
+        assertEquals(REPLACEMENT_NOTE, merged.get(0).getNote());
     }
 
     private void assertNoteChangeAppliesOnlyToExistingDatesInBatch(String replacementNote) {

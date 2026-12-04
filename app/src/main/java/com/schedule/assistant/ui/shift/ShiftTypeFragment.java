@@ -2,14 +2,18 @@ package com.schedule.assistant.ui.shift;
 
 import android.os.Bundle;
 import android.view.LayoutInflater;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.fragment.app.Fragment;
 import androidx.lifecycle.ViewModelProvider;
 import androidx.navigation.Navigation;
 import androidx.recyclerview.widget.LinearLayoutManager;
+import androidx.recyclerview.widget.ItemTouchHelper;
+import androidx.recyclerview.widget.RecyclerView;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.schedule.assistant.R;
 import com.schedule.assistant.data.entity.ShiftTypeEntity;
@@ -23,6 +27,12 @@ public class ShiftTypeFragment extends Fragment implements ShiftTypeAdapter.OnSh
     private FragmentShiftTypeBinding binding;
     private ShiftTypeViewModel viewModel;
     private ShiftTypeAdapter adapter;
+    private ItemTouchHelper itemTouchHelper;
+    private boolean busy;
+    private boolean dragInProgress;
+    private final ViewTreeObserver.OnWindowFocusChangeListener windowFocusListener = hasFocus -> {
+        if (!hasFocus) cancelDrag();
+    };
 
     @Override
     public View onCreateView(@NonNull LayoutInflater inflater, ViewGroup container, Bundle savedInstanceState) {
@@ -35,9 +45,10 @@ public class ShiftTypeFragment extends Fragment implements ShiftTypeAdapter.OnSh
         super.onViewCreated(view, savedInstanceState);
         viewModel = new ViewModelProvider(this).get(ShiftTypeViewModel.class);
         setupRecyclerView();
-        setupAddButton();
         setupViews();
         observeViewModel();
+        binding.getRoot().getViewTreeObserver()
+                .addOnWindowFocusChangeListener(windowFocusListener);
     }
 
     private void setupRecyclerView() {
@@ -45,25 +56,59 @@ public class ShiftTypeFragment extends Fragment implements ShiftTypeAdapter.OnSh
         binding.recyclerView.setAdapter(adapter);
         binding.recyclerView.setLayoutManager(new LinearLayoutManager(requireContext()));
 
-        // 设置RecyclerView的触摸监听，点击空白区域时关闭已打开的按钮
+        // Cancel must reach the draft before ItemTouchHelper ends its selection.
         binding.recyclerView.setOnTouchListener((v, event) -> {
-            if (event.getAction() == android.view.MotionEvent.ACTION_DOWN) {
+            if (event.getActionMasked() == MotionEvent.ACTION_CANCEL) cancelDrag();
+            if (event.getActionMasked() == MotionEvent.ACTION_DOWN
+                    && binding.recyclerView.findChildViewUnder(event.getX(), event.getY()) == null) {
                 adapter.closeOpenedItem();
             }
-            // 确保点击事件能够正常传递
-            v.performClick();
-            // 返回false以允许其他触摸事件继续传递
             return false;
         });
-
-        // 添加点击事件监听器以满足可访问性要求
-        binding.recyclerView.setOnClickListener(v -> {
-            // 空实现，仅用于满足可访问性要求
+        binding.recyclerView.addOnItemTouchListener(new RecyclerView.SimpleOnItemTouchListener() {
+            @Override public boolean onInterceptTouchEvent(@NonNull RecyclerView recyclerView,
+                    @NonNull MotionEvent event) {
+                if (event.getActionMasked() == MotionEvent.ACTION_CANCEL) cancelDrag();
+                return false;
+            }
         });
-    }
+        itemTouchHelper = new ItemTouchHelper(new ItemTouchHelper.Callback() {
+            @Override public boolean isLongPressDragEnabled() { return !busy; }
+            @Override public boolean isItemViewSwipeEnabled() { return false; }
 
-    private void setupAddButton() {
-        binding.addButton.setOnClickListener(v -> showShiftTypeDialog(null));
+            @Override public int getMovementFlags(@NonNull RecyclerView recyclerView,
+                    @NonNull RecyclerView.ViewHolder holder) {
+                if (busy || holder.getBindingAdapterPosition() == RecyclerView.NO_POSITION) return 0;
+                return makeMovementFlags(ItemTouchHelper.UP | ItemTouchHelper.DOWN, 0);
+            }
+
+            @Override public boolean onMove(@NonNull RecyclerView recyclerView,
+                    @NonNull RecyclerView.ViewHolder source,
+                    @NonNull RecyclerView.ViewHolder target) {
+                return dragInProgress && !busy && viewModel.moveTypeOrder(
+                        source.getBindingAdapterPosition(), target.getBindingAdapterPosition());
+            }
+
+            @Override public void onSwiped(@NonNull RecyclerView.ViewHolder holder, int direction) {}
+
+            @Override public void onSelectedChanged(@Nullable RecyclerView.ViewHolder holder,
+                    int state) {
+                super.onSelectedChanged(holder, state);
+                if (state == ItemTouchHelper.ACTION_STATE_DRAG && holder != null) {
+                    dragInProgress = viewModel.beginTypeOrderDrag();
+                    adapter.setDragging(dragInProgress);
+                    binding.addButton.setEnabled(!busy && !dragInProgress);
+                    if (dragInProgress) binding.orderHint.setText("拖动调整顺序，松手保存");
+                } else if (state == ItemTouchHelper.ACTION_STATE_IDLE && dragInProgress) {
+                    dragInProgress = false;
+                    adapter.setDragging(false);
+                    viewModel.finishTypeOrderDrag();
+                    binding.addButton.setEnabled(!busy);
+                    if (!busy) binding.orderHint.setText("长按拖动排序，短按展开操作");
+                }
+            }
+        });
+        itemTouchHelper.attachToRecyclerView(binding.recyclerView);
     }
 
     private void setupViews() {
@@ -75,6 +120,7 @@ public class ShiftTypeFragment extends Fragment implements ShiftTypeAdapter.OnSh
 
     private void observeViewModel() {
         viewModel.getAllShiftTypes().observe(getViewLifecycleOwner(), shiftTypes -> {
+            if (shiftTypes == null) return;
             adapter.submitList(shiftTypes);
             binding.emptyView.setVisibility(shiftTypes.isEmpty() ? View.VISIBLE : View.GONE);
         });
@@ -86,17 +132,33 @@ public class ShiftTypeFragment extends Fragment implements ShiftTypeAdapter.OnSh
                         .setMessage(message)
                         .setPositiveButton(R.string.confirm, null)
                         .show();
+                viewModel.clearErrorMessage();
             }
         });
+        viewModel.getOrderSaving().observe(getViewLifecycleOwner(), saving -> {
+            busy = Boolean.TRUE.equals(saving);
+            adapter.setBusy(busy);
+            binding.addButton.setEnabled(!busy && !dragInProgress);
+        });
+        viewModel.getOrderStatusMessage().observe(getViewLifecycleOwner(), message -> {
+            if (message != null && !message.isEmpty()) binding.orderHint.setText(message);
+        });
+        if (viewModel.getTypeOrderDragging() != null) {
+            viewModel.getTypeOrderDragging().observe(getViewLifecycleOwner(), dragging -> {
+                if (!Boolean.TRUE.equals(dragging) && dragInProgress) cancelDrag();
+            });
+        }
     }
 
     @Override
     public void onShiftTypeEdit(ShiftTypeEntity shiftType) {
+        if (busy || dragInProgress) return;
         showShiftTypeDialog(shiftType);
     }
 
     @Override
     public void onShiftTypeDelete(ShiftTypeEntity shiftType) {
+        if (busy || dragInProgress) return;
         if (shiftType.isDefault()) {
             // 在底部显示Toast提示
             android.widget.Toast.makeText(
@@ -115,6 +177,7 @@ public class ShiftTypeFragment extends Fragment implements ShiftTypeAdapter.OnSh
     }
 
     private void showShiftTypeDialog(@Nullable ShiftTypeEntity shiftType) {
+        if (busy || dragInProgress) return;
         ShiftTypeDialogFragment dialog = ShiftTypeDialogFragment.newInstance(shiftType);
         dialog.show(getChildFragmentManager(), "shift_type_dialog");
     }
@@ -128,8 +191,36 @@ public class ShiftTypeFragment extends Fragment implements ShiftTypeAdapter.OnSh
         dialog.show(getChildFragmentManager(), "auto_schedule");
     }
 
+    @Override public void onShiftTypeMove(ShiftTypeEntity shiftType, int direction) {
+        if (!busy && !dragInProgress) viewModel.moveType(shiftType.getId(), direction);
+    }
+
+    private void cancelDrag() {
+        boolean wasDragging = dragInProgress;
+        dragInProgress = false;
+        if (viewModel != null) viewModel.cancelTypeOrderDrag();
+        if (binding == null) return;
+        adapter.setDragging(false);
+        binding.addButton.setEnabled(!busy);
+        if (wasDragging) {
+            binding.orderHint.setText("长按拖动排序，短按展开操作");
+            itemTouchHelper.attachToRecyclerView(null);
+            itemTouchHelper.attachToRecyclerView(binding.recyclerView);
+        }
+    }
+
+    @Override public void onPause() {
+        cancelDrag();
+        super.onPause();
+    }
+
     @Override
     public void onDestroyView() {
+        cancelDrag();
+        binding.getRoot().getViewTreeObserver()
+                .removeOnWindowFocusChangeListener(windowFocusListener);
+        itemTouchHelper.attachToRecyclerView(null);
+        binding.recyclerView.setAdapter(null);
         super.onDestroyView();
         binding = null;
     }

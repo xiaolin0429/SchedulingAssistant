@@ -8,39 +8,77 @@ import androidx.lifecycle.LiveData;
 import com.schedule.assistant.data.AppDatabase;
 import com.schedule.assistant.data.dao.ShiftTypeDao;
 import com.schedule.assistant.data.entity.ShiftTypeEntity;
+import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 
 public class ShiftTypeRepository {
     private static final String TAG = "ShiftTypeRepository";
     private final ShiftTypeDao shiftTypeDao;
-    private final ExecutorService executorService;
+    private final Executor executorService;
+    private final Executor mainExecutor;
 
     public ShiftTypeRepository(Application application) {
-        Log.d(TAG, "初始化ShiftTypeRepository");
-        AppDatabase database = AppDatabase.getDatabase(application);
-        shiftTypeDao = database.shiftTypeDao();
-        executorService = Executors.newSingleThreadExecutor();
+        this(AppDatabase.getDatabase(application).shiftTypeDao(),
+                Executors.newSingleThreadExecutor(),
+                runnable -> new Handler(Looper.getMainLooper()).post(runnable));
+    }
+
+    ShiftTypeRepository(ShiftTypeDao dao, Executor background, Executor main) {
+        shiftTypeDao = dao;
+        executorService = background;
+        mainExecutor = main;
     }
 
     public void insert(ShiftTypeEntity shiftType) {
-        executorService.execute(() -> {
-            try {
-                long id = shiftTypeDao.insert(shiftType);
-                Log.d(TAG, "班次类型插入成功，ID: " + id);
-            } catch (Exception e) {
-                Log.e(TAG, "班次类型插入失败", e);
-            }
-        });
+        insert(shiftType, null);
+    }
+
+    public void insert(ShiftTypeEntity shiftType, ShiftRepository.RepositoryCallback callback) {
+        write(() -> shiftTypeDao.insert(shiftType), callback);
     }
 
     public void update(ShiftTypeEntity shiftType) {
-        executorService.execute(() -> shiftTypeDao.update(shiftType));
+        update(shiftType, null);
+    }
+
+    public void update(ShiftTypeEntity shiftType, ShiftRepository.RepositoryCallback callback) {
+        write(() -> shiftTypeDao.update(shiftType), callback);
     }
 
     public void delete(ShiftTypeEntity shiftType) {
-        executorService.execute(() -> shiftTypeDao.delete(shiftType));
+        delete(shiftType, null);
+    }
+
+    public void delete(ShiftTypeEntity shiftType, ShiftRepository.RepositoryCallback callback) {
+        write(() -> shiftTypeDao.delete(shiftType), callback);
+    }
+
+    public void saveOrder(List<Long> ids, ShiftRepository.RepositoryCallback callback) {
+        List<Long> snapshot = new ArrayList<>(ids);
+        write(() -> shiftTypeDao.saveOrder(snapshot), callback);
+    }
+
+    private void write(Runnable action, ShiftRepository.RepositoryCallback callback) {
+        try {
+            executorService.execute(() -> {
+                try {
+                    action.run();
+                } catch (Exception error) {
+                    reportError(callback, error);
+                    return;
+                }
+                if (callback != null) mainExecutor.execute(callback::onSuccess);
+            });
+        } catch (Exception error) {
+            reportError(callback, error);
+        }
+    }
+
+    private void reportError(ShiftRepository.RepositoryCallback callback, Exception error) {
+        Log.e(TAG, "班次类型写入失败", error);
+        if (callback != null) mainExecutor.execute(() -> callback.onError(error.getMessage()));
     }
 
     public LiveData<List<ShiftTypeEntity>> getAllShiftTypes() {
@@ -63,12 +101,27 @@ public class ShiftTypeRepository {
     }
 
     public void getShiftTypeByIdDirect(long id, OnShiftTypeLoadedCallback callback) {
-        executorService.execute(() -> {
-            ShiftTypeEntity shiftType = shiftTypeDao.getShiftTypeByIdDirect(id);
-            if (callback != null) {
-                new Handler(Looper.getMainLooper()).post(() -> callback.onShiftTypeLoaded(shiftType));
-            }
-        });
+        getShiftTypeByIdDirect(id, callback, null);
+    }
+
+    public void getShiftTypeByIdDirect(long id, OnShiftTypeLoadedCallback callback,
+            ShiftRepository.RepositoryCallback errorCallback) {
+        try {
+            executorService.execute(() -> {
+                ShiftTypeEntity shiftType;
+                try {
+                    shiftType = shiftTypeDao.getShiftTypeByIdDirect(id);
+                } catch (Exception error) {
+                    reportError(errorCallback, error);
+                    return;
+                }
+                if (callback != null) {
+                    mainExecutor.execute(() -> callback.onShiftTypeLoaded(shiftType));
+                }
+            });
+        } catch (Exception error) {
+            reportError(errorCallback, error);
+        }
     }
 
     public void getAllTypesSync(OnShiftTypesLoadedCallback callback) {

@@ -109,6 +109,17 @@ public class MainActivity extends AppCompatActivity {
                         : 0;
 
                 if (currentDestinationId != item.getItemId()) {
+                    androidx.fragment.app.Fragment current =
+                            navHostFragment.getChildFragmentManager().getPrimaryNavigationFragment();
+                    if (current instanceof com.schedule.assistant.ui.home.HomeFragment) {
+                        boolean allowed = ((com.schedule.assistant.ui.home.HomeFragment) current)
+                                .requestBatchExit(() -> {
+                                    navController.popBackStack(R.id.navigation_home, false);
+                                    navController.navigate(item.getItemId());
+                                    bottomNavigationView.setSelectedItemId(item.getItemId());
+                                });
+                        if (!allowed) return false;
+                    }
                     // 清除导航栈到根目标
                     navController.popBackStack(R.id.navigation_home, false);
                     // 导航到选中的目标

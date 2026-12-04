@@ -2,13 +2,20 @@ package com.schedule.assistant.viewmodel;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNotSame;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
+import static org.robolectric.Shadows.shadowOf;
 
 import android.app.Application;
+import android.os.Looper;
 
 import androidx.arch.core.executor.testing.InstantTaskExecutorRule;
 import androidx.room.Room;
 
+import com.schedule.assistant.R;
 import com.schedule.assistant.data.AppDatabase;
 import com.schedule.assistant.data.entity.ScheduleRule;
 import com.schedule.assistant.data.entity.Shift;
@@ -17,22 +24,219 @@ import com.schedule.assistant.data.entity.ShiftTypeEntity;
 import com.schedule.assistant.data.repository.ScheduleRuleApplication;
 import com.schedule.assistant.data.repository.ScheduleRuleApplication.Preview;
 import com.schedule.assistant.data.repository.ScheduleRuleApplication.SkipReason;
+import com.schedule.assistant.data.repository.ScheduleRuleStore;
 
+import org.junit.After;
+import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
+import org.robolectric.util.ReflectionHelpers;
 
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 34, manifest = Config.NONE, application = Application.class)
 public class AutoScheduleViewModelTest {
     @Rule public InstantTaskExecutorRule instantTasks = new InstantTaskExecutorRule();
+    private AppDatabase database;
+    private AppDatabase previousDatabase;
+    private AutoScheduleViewModel previewModel;
+
+    @Before
+    public void setUpDatabase() {
+        previousDatabase = ReflectionHelpers.getStaticField(AppDatabase.class, "INSTANCE");
+        database = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),
+                AppDatabase.class).allowMainThreadQueries().build();
+        ReflectionHelpers.setStaticField(AppDatabase.class, "INSTANCE", database);
+    }
+
+    @After
+    public void tearDownDatabase() {
+        if (previewModel != null) previewModel.onCleared();
+        database.close();
+        ReflectionHelpers.setStaticField(AppDatabase.class, "INSTANCE", previousDatabase);
+    }
+
+    @Test
+    public void typeReorderKeepsPreviewRuleIdsAndCycleSteps() throws Exception {
+        AutoScheduleViewModel model = cycleModel();
+        Preview preview = preview(model);
+        model.setOverwrite(true);
+        AutoScheduleViewModel.State before = model.getState().getValue();
+        List<Long> cycle = new ArrayList<>(before.rule.cycle);
+        database.shiftTypeDao().saveOrder(List.of(cycle.get(1), cycle.get(0)));
+
+        List<ShiftTypeEntity> reordered = database.shiftTypeDao().getAllTypesSync();
+        model.updateShiftTypes(reordered);
+
+        AutoScheduleViewModel.State after = model.getState().getValue();
+        assertSame(preview, after.preview);
+        assertSame(before.rule, after.rule);
+        assertEquals(before.templateId, after.templateId);
+        assertEquals(before.rule.id, after.rule.id);
+        assertEquals(cycle, after.rule.cycle);
+        assertEquals(2, after.firstStep);
+        assertEquals(before.start, after.start);
+        assertEquals(before.end, after.end);
+        assertTrue(after.overwrite);
+        assertTrue(after.canConfirm);
+        assertEquals(0, after.error);
+        assertSame(reordered, after.shiftTypes);
+        assertEquals(List.of(cycle.get(1), cycle.get(0)),
+                after.shiftTypes.stream().map(ShiftTypeEntity::getId).toList());
+        assertEquals(cycle.get(1).longValue(), preview.rows.get(0).proposed.getShiftTypeId());
+        assertEquals(cycle.get(0).longValue(), preview.rows.get(1).proposed.getShiftTypeId());
+        assertEquals(2, new ScheduleRuleApplication(database).apply(preview, true, null));
+    }
+
+    @Test
+    public void typeReorderWhilePreviewingDoesNotDiscardPendingResult() throws Exception {
+        AutoScheduleViewModel model = cycleModel();
+        ScheduleRule rule = model.getState().getValue().rule;
+        List<ShiftTypeEntity> types = database.shiftTypeDao().getAllTypesSync();
+        database.beginTransaction();
+        try {
+            model.preview();
+            assertTrue(model.getState().getValue().previewing);
+            Collections.reverse(types);
+            model.updateShiftTypes(types);
+            assertEquals(0, model.getState().getValue().error);
+        } finally {
+            database.endTransaction();
+        }
+
+        Preview preview = preview(model);
+        assertSame(rule, model.getState().getValue().rule);
+        assertEquals(List.of(18L, 24L), rule.cycle);
+        assertEquals(2, model.getState().getValue().firstStep);
+        assertEquals(24L, preview.rows.get(0).proposed.getShiftTypeId());
+        assertEquals(18L, preview.rows.get(1).proposed.getShiftTypeId());
+    }
+
+    @Test
+    public void inPlaceTypeReorderAndMetadataRefreshKeepBuiltInPreview() throws Exception {
+        database.shiftTypeDao().insert(shiftType(18, ShiftType.DAY_SHIFT, true));
+        database.shiftTypeDao().insert(shiftType(24, ShiftType.DAY_SHIFT, true));
+        AutoScheduleViewModel model = new AutoScheduleViewModel(RuntimeEnvironment.getApplication());
+        previewModel = model;
+        model.initialize(0);
+        List<ShiftTypeEntity> types = new ArrayList<>(database.shiftTypeDao().getAllTypesSync());
+        model.updateShiftTypes(types);
+        model.setStart(LocalDate.of(2026, 12, 7));
+        model.setEnd(LocalDate.of(2026, 12, 8));
+        Preview preview = preview(model);
+        AutoScheduleViewModel.State before = model.getState().getValue();
+
+        Collections.reverse(types);
+        types.get(0).setSortOrder(0);
+        types.get(0).setUpdateTime(types.get(0).getUpdateTime() + 1);
+        types.get(1).setSortOrder(1);
+        model.updateShiftTypes(types);
+
+        AutoScheduleViewModel.State after = model.getState().getValue();
+        assertNotSame(before, after);
+        assertSame(preview, after.preview);
+        assertSame(before.rule, after.rule);
+        assertEquals(0L, after.rule.id);
+        assertEquals(18L, after.rule.weekly.get(1).longValue());
+        assertEquals(List.of(24L, 18L), after.shiftTypes.stream()
+                .map(ShiftTypeEntity::getId).toList());
+        assertTrue(after.canConfirm);
+        assertEquals(0, after.error);
+
+        model.updateShiftTypes(database.shiftTypeDao().getAllTypesSync());
+        assertSame(preview, model.getState().getValue().preview);
+        assertSame(before.rule, model.getState().getValue().rule);
+    }
+
+    @Test
+    public void inPlaceTypeContentChangesStillInvalidatePreview() throws Exception {
+        AutoScheduleViewModel model = cycleModel();
+        List<ShiftTypeEntity> types = database.shiftTypeDao().getAllTypesSync();
+        model.updateShiftTypes(types);
+        List<Consumer<ShiftTypeEntity>> edits = List.of(
+                type -> type.setName("Edited"),
+                type -> type.setStartTime("09:00"),
+                type -> type.setEndTime("19:00"),
+                type -> type.setColor(type.getColor() + 1),
+                type -> type.setDefault(!type.isDefault()),
+                type -> type.setType(ShiftType.CUSTOM));
+        for (Consumer<ShiftTypeEntity> edit : edits) {
+            preview(model);
+            edit.accept(types.get(0));
+            database.shiftTypeDao().update(types.get(0));
+            model.updateShiftTypes(types);
+            assertStale(model);
+        }
+    }
+
+    @Test
+    public void typeAdditionAndDeletionStillInvalidatePreview() throws Exception {
+        AutoScheduleViewModel model = cycleModel();
+        preview(model);
+        ShiftTypeEntity extra = shiftType(99, ShiftType.CUSTOM, false);
+        database.shiftTypeDao().insert(extra);
+        model.updateShiftTypes(database.shiftTypeDao().getAllTypesSync());
+        assertStale(model);
+
+        preview(model);
+        database.shiftTypeDao().delete(extra);
+        model.updateShiftTypes(database.shiftTypeDao().getAllTypesSync());
+        assertStale(model);
+    }
+
+    private AutoScheduleViewModel cycleModel() {
+        database.shiftTypeDao().insert(shiftType(18, ShiftType.DAY_SHIFT, true));
+        database.shiftTypeDao().insert(shiftType(24, ShiftType.NIGHT_SHIFT, true));
+        ScheduleRule rule = new ScheduleRule();
+        rule.name = "Cycle";
+        rule.kind = ScheduleRule.Kind.CYCLE;
+        rule.cycle.addAll(List.of(18L, 24L));
+        rule.id = new ScheduleRuleStore(database).save(rule);
+        AutoScheduleViewModel model = new AutoScheduleViewModel(RuntimeEnvironment.getApplication());
+        previewModel = model;
+        model.initialize(rule.id);
+        model.updateTemplates(List.of(rule));
+        model.updateShiftTypes(database.shiftTypeDao().getAllTypesSync());
+        model.setStart(LocalDate.of(2026, 12, 7));
+        model.setEnd(LocalDate.of(2026, 12, 8));
+        model.setFirstStep(2);
+        return model;
+    }
+
+    private static Preview preview(AutoScheduleViewModel model) throws InterruptedException {
+        model.preview();
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (model.getState().getValue().previewing && System.nanoTime() < deadline) {
+            shadowOf(Looper.getMainLooper()).idle();
+            Thread.sleep(1);
+        }
+        AutoScheduleViewModel.State state = model.getState().getValue();
+        assertFalse("Preview timed out", state.previewing);
+        assertEquals(0, state.error);
+        assertNotNull(state.preview);
+        assertTrue(state.canConfirm);
+        return state.preview;
+    }
+
+    private static void assertStale(AutoScheduleViewModel model) {
+        AutoScheduleViewModel.State state = model.getState().getValue();
+        assertNull(state.preview);
+        assertFalse(state.canConfirm);
+        assertEquals(R.string.schedule_rule_preview_stale, state.error);
+        assertEquals(2, state.firstStep);
+        assertEquals(List.of(18L, 24L), state.rule.cycle);
+    }
 
     @Test
     public void builtInWeekUsesStableDefaultDayShiftIdAndRestsOnWeekends() {
@@ -134,6 +338,42 @@ public class AutoScheduleViewModelTest {
             assertEquals(SkipReason.MULTIPLE_SHIFTS, preview.rows.get(0).skipReason);
             assertFalse(AutoScheduleViewModel.hasWrites(preview, false));
             assertTrue(AutoScheduleViewModel.hasWrites(preview, true));
+        } finally {
+            database.close();
+        }
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    public void typeOrderRefreshKeepsPreviewButContentChangeInvalidatesIt() throws Exception {
+        Application app = RuntimeEnvironment.getApplication();
+        AppDatabase database = Room.inMemoryDatabaseBuilder(app, AppDatabase.class)
+                .allowMainThreadQueries().build();
+        try {
+            ShiftTypeEntity early = shiftType(0, ShiftType.DAY_SHIFT, true);
+            ShiftTypeEntity night = shiftType(0, ShiftType.NIGHT_SHIFT, true);
+            long earlyId = database.shiftTypeDao().insert(early);
+            long nightId = database.shiftTypeDao().insert(night);
+            List<ShiftTypeEntity> initial = database.shiftTypeDao().getAllTypesSync();
+            AutoScheduleViewModel model = new AutoScheduleViewModel(app);
+            model.initialize(0);
+            model.updateShiftTypes(initial);
+            LocalDate date = LocalDate.of(2026, 12, 7);
+            Preview preview = new ScheduleRuleApplication(database)
+                    .preview(model.getState().getValue().rule, date, date, 1);
+            java.lang.reflect.Field field = AutoScheduleViewModel.class.getDeclaredField("session");
+            field.setAccessible(true);
+            AutoScheduleSession<Preview> session = (AutoScheduleSession<Preview>) field.get(model);
+            assertTrue(session.acceptPreview(session.beginPreview(), preview));
+            database.shiftTypeDao().saveOrder(List.of(nightId, earlyId));
+            model.updateShiftTypes(database.shiftTypeDao().getAllTypesSync());
+            assertSame(preview, model.getState().getValue().preview);
+            assertEquals(nightId, model.getState().getValue().shiftTypes.get(0).getId());
+            ShiftTypeEntity updated = database.shiftTypeDao().getShiftTypeByIdDirect(earlyId);
+            updated.setStartTime("09:00");
+            database.shiftTypeDao().update(updated);
+            model.updateShiftTypes(database.shiftTypeDao().getAllTypesSync());
+            assertNull(model.getState().getValue().preview);
         } finally {
             database.close();
         }

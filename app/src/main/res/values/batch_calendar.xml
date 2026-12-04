@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="HomeBatchSheetTheme" parent="BottomSheetDialog">
+        <item name="colorPrimary">@color/primary</item>
+        <item name="colorPrimaryDark">@color/primary_dark</item>
+        <item name="colorAccent">@color/accent</item>
+        <item name="colorSecondary">@color/accent</item>
+    </style>
+    <string name="batch_calendar_action">Batch Schedule</string>
+    <string name="batch_calendar_select_month">Select Month</string>
+    <string name="batch_calendar_clear">Clear</string>
+    <string name="batch_calendar_range">Select Range</string>
+    <string name="batch_calendar_count">%1$d days selected · %2$d months</string>
+    <string name="batch_calendar_select_hint">Tap calendar dates to select, including across months</string>
+    <string name="batch_calendar_choose_type">Choose Shift</string>
+    <string name="batch_calendar_exit">Exit Selection</string>
+    <string name="batch_calendar_discard_title">Discard and exit?</string>
+    <string name="batch_calendar_discard_body">Selected dates and scheduling settings will be cleared.</string>
+    <string name="batch_calendar_discard">Discard and Exit</string>
+    <string name="batch_calendar_continue">Keep Editing</string>
+    <string name="batch_calendar_settings">Batch Scheduling</string>
+    <string name="batch_calendar_preview">Daily Preview</string>
+    <string name="batch_calendar_preview_action">Preview</string>
+    <string name="batch_calendar_back">Back</string>
+    <string name="batch_calendar_confirm">Confirm (%1$d days)</string>
+    <string name="batch_calendar_no_writes">No dates need updating. Go back to adjust.</string>
+    <string name="batch_calendar_overwrite">Overwrite conflicting dates</string>
+    <string name="batch_calendar_default_hint">Existing schedules are skipped by default. Matching shifts stay unchanged.</string>
+    <string name="batch_calendar_note_hint">Choose how to handle notes on overwritten dates</string>
+    <string name="batch_calendar_keep">Keep existing notes</string>
+    <string name="batch_calendar_replace">Replace existing notes</string>
+    <string name="batch_calendar_empty">Clear existing notes</string>
+    <string name="batch_calendar_new_note">Replacement note (required)</string>
+    <string name="batch_calendar_busy">Working…</string>
+    <string name="batch_calendar_summary">Added %1$d · Overwritten %2$d · Skipped %3$d · Unchanged %4$d</string>
+    <string name="batch_calendar_note_label">Note: %1$s</string>
+    <string name="batch_calendar_no_note">None</string>
+    <string name="batch_calendar_empty_day">No shift</string>
+</resources>
