@@ -140,7 +140,8 @@ public class BackupFragment extends Fragment implements BackupHistoryAdapter.OnB
                 .setTitle(R.string.storage_permission_required)
                 .setMessage(R.string.grant_storage_permission)
                 .setPositiveButton(R.string.go_to_settings, (dialog, which) -> {
-                    // TODO: 打开应用设置页面
+                    startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                            .setData(Uri.fromParts("package", requireContext().getPackageName(), null)));
                 })
                 .setNegativeButton(R.string.cancel, null)
                 .show();

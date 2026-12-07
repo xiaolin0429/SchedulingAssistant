@@ -1,5 +1,148 @@
+import groovy.json.JsonOutput
+import groovy.json.JsonSlurper
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+import java.security.MessageDigest
+import java.util.zip.ZipInputStream
+
 plugins {
     id 'com.android.application'
+}
+
+def licenseAssetRoot = file('src/main/assets')
+def licenseRuntimeReport = layout.buildDirectory.file(
+        'reports/open-source-licenses/runtime.json').get().asFile
+def verifyOpenSourceLicenses = tasks.register('verifyOpenSourceLicenses') {
+    group = 'verification'
+    description = 'Verify exact runtime license coverage, bundled texts and archive notices.'
+    inputs.files(fileTree(new File(licenseAssetRoot, 'open_source_licenses')))
+    doLast {
+        def registryFile = new File(licenseAssetRoot, 'open_source_licenses/registry.json')
+        def registry = new JsonSlurper().parse(registryFile)
+        if (registry.schemaVersion != 1) {
+            throw new GradleException('Unsupported open source license registry schema')
+        }
+        def libraries = registry.libraries.collectEntries { [(it.coordinate): it] }
+        if (libraries.size() != registry.libraries.size()) {
+            throw new GradleException('Duplicate open source license coordinates')
+        }
+        def digest = { byte[] bytes ->
+            MessageDigest.getInstance('SHA-256').digest(bytes).encodeHex().toString()
+        }
+        def usedDocuments = [] as Set
+        libraries.each { coordinate, library ->
+            if (!library.licenses || !library.documents || !library.pomUrl ||
+                    !(library.pomSha256 ==~ /[0-9a-f]{64}/)) {
+                throw new GradleException("Incomplete license entry: ${coordinate}")
+            }
+            def availableLicenses = [] as Set
+            library.documents.each { identifier ->
+                def document = registry.documents[identifier]
+                if (document == null) {
+                    throw new GradleException("Missing license document: ${identifier}")
+                }
+                availableLicenses.addAll(document.licenses)
+                usedDocuments.add(identifier)
+            }
+            if (!availableLicenses.containsAll(library.licenses)) {
+                throw new GradleException("Missing full license terms: ${coordinate}")
+            }
+        }
+        if (usedDocuments != registry.documents.keySet()) {
+            throw new GradleException('Unreferenced open source license documents')
+        }
+        def licenseTerms = [
+                'Apache-2.0': ['Version 2.0', '9. Accepting Warranty', 'END OF TERMS AND CONDITIONS'],
+                'MIT': ['Permission is hereby granted, free of charge', 'THE SOFTWARE IS PROVIDED',
+                        'The above copyright notice'],
+                'BSD-3-Clause': ['Redistribution and use', 'Neither the name',
+                                'THIS SOFTWARE IS PROVIDED'],
+                'BSL-1.0': ['Boost Software License', 'machine-executable', 'THE SOFTWARE IS PROVIDED'],
+                'LicenseRef-Public-Domain': ['public domain']
+        ]
+        registry.documents.each { identifier, document ->
+            def text = new File(licenseAssetRoot, document.asset)
+            if (!text.canonicalPath.startsWith(licenseAssetRoot.canonicalPath + File.separator) ||
+                    !text.isFile() || text.length() < 50 || digest(text.bytes) != document.sha256 ||
+                    !document.sources) {
+                throw new GradleException("Missing, changed or unsourced license text: ${identifier}")
+            }
+            def content = text.getText('UTF-8').toLowerCase(java.util.Locale.ROOT)
+            document.licenses.each { license ->
+                if (!licenseTerms.containsKey(license) || !licenseTerms[license].every {
+                    content.contains(it.toLowerCase(java.util.Locale.ROOT))
+                }) {
+                    throw new GradleException("Incomplete license terms: ${identifier}: ${license}")
+                }
+            }
+        }
+
+        def graphReport = [:]
+        ['debugRuntimeClasspath', 'releaseRuntimeClasspath'].each { name ->
+            def configuration = configurations.getByName(name)
+            def components = configuration.incoming.resolutionResult.allComponents.findAll {
+                it.id instanceof ModuleComponentIdentifier
+            }.collect {
+                [coordinate: "${it.id.group}:${it.id.module}:${it.id.version}"]
+            }.sort { it.coordinate }
+            def artifacts = configuration.resolvedConfiguration.resolvedArtifacts.collect {
+                [coordinate: it.moduleVersion.id.toString(), file: it.file.absolutePath]
+            }.unique { it.coordinate + it.file }.sort { it.coordinate }
+            graphReport[name] = [components: components, artifacts: artifacts]
+        }
+        licenseRuntimeReport.parentFile.mkdirs()
+        licenseRuntimeReport.text = JsonOutput.prettyPrint(JsonOutput.toJson(graphReport))
+
+        def archiveNotices
+        archiveNotices = { byte[] bytes, String prefix ->
+            def notices = [:]
+            new ZipInputStream(new ByteArrayInputStream(bytes)).withCloseable { zip ->
+                def entry
+                while ((entry = zip.nextEntry) != null) {
+                    if (entry.directory) continue
+                    def name = entry.name
+                    if ((name =~ /(?i)(^|\/)[^\/]*(license|notice|copying|copyright)[^\/]*$/).find()) {
+                        notices[prefix + name] = digest(zip.readAllBytes())
+                    } else if (name.endsWith('.jar')) {
+                        notices.putAll(archiveNotices(zip.readAllBytes(), prefix + name + '!/'))
+                    }
+                }
+            }
+            notices
+        }
+        graphReport.each { name, graph ->
+            def resolved = graph.components.collect { it.coordinate } as Set
+            def registered = libraries.keySet()
+            if (resolved != registered) {
+                throw new GradleException("${name} license coverage mismatch: " +
+                        "missing=${resolved - registered}, stale=${registered - resolved}")
+            }
+            def packaged = graph.artifacts.collect { it.coordinate } as Set
+            def expected = libraries.values().findAll { it.scope == 'runtime' }
+                    .collect { it.coordinate } as Set
+            if (packaged != expected) {
+                throw new GradleException("${name} runtime artifact coverage mismatch")
+            }
+            graph.artifacts.each { artifact ->
+                def declared = libraries[artifact.coordinate].archiveNotices
+                def actual = archiveNotices(new File(artifact.file).bytes, '')
+                if (actual.keySet() != declared.keySet() || actual.any { path, hash ->
+                    registry.documents[declared[path]].sha256 != hash
+                }) {
+                    throw new GradleException("Unbundled or changed archive notice: ${artifact.coordinate}")
+                }
+            }
+            logger.lifecycle("${name}: ${resolved.size()}/${registered.size()} licensed components, " +
+                    "${packaged.size()} runtime artifacts, ${registry.documents.size()} offline texts")
+        }
+    }
+}
+
+tasks.matching { it.name in ['preBuild', 'check'] }.configureEach {
+    dependsOn verifyOpenSourceLicenses
+}
+tasks.withType(Test).configureEach {
+    dependsOn verifyOpenSourceLicenses
+    systemProperty 'licenseRuntimeReport', licenseRuntimeReport.absolutePath
 }
 
 android {
@@ -10,8 +153,8 @@ android {
         applicationId "com.schedule.assistant"
         minSdk 26
         targetSdk 34
-        versionCode 140
-        versionName "1.4.0"
+        versionCode 141
+        versionName "1.4.1"
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }

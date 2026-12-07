@@ -39,6 +39,7 @@ import com.google.android.material.timepicker.TimeFormat;
 import com.schedule.assistant.R;
 import com.schedule.assistant.data.entity.AlarmEntity;
 import com.schedule.assistant.databinding.FragmentAlarmBinding;
+import com.schedule.assistant.receiver.AlarmReceiver;
 import com.schedule.assistant.ui.adapter.AlarmAdapter;
 import com.schedule.assistant.viewmodel.AlarmViewModel;
 
@@ -53,12 +54,15 @@ import androidx.activity.result.contract.ActivityResultContracts;
  * 负责闹钟的展示、添加、编辑和删除
  */
 public class AlarmFragment extends Fragment implements AlarmAdapter.OnAlarmActionListener {
+    public static final String REQUEST_FOCUS_ALARM = "alarm_notification_focus";
     private FragmentAlarmBinding binding;
     private AlarmViewModel viewModel;
     private AlarmAdapter adapter;
     private static final int REQUEST_NOTIFICATION_PERMISSION = 1;
     private AlarmEntity currentEditingAlarm;
     private TextView currentSoundText;
+    private long notificationAlarmId = -1;
+    private boolean pendingNotificationFocus;
 
     // 注册铃声选择结果回调
     private final ActivityResultLauncher<Intent> soundPickerLauncher = registerForActivityResult(
@@ -83,12 +87,30 @@ public class AlarmFragment extends Fragment implements AlarmAdapter.OnAlarmActio
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
 
+        if (savedInstanceState != null) {
+            notificationAlarmId = savedInstanceState.getLong(REQUEST_FOCUS_ALARM, -1);
+            pendingNotificationFocus = notificationAlarmId > 0;
+        }
         viewModel = new ViewModelProvider(this).get(AlarmViewModel.class);
         checkNotificationPermission();
         setupRecyclerView();
         setupClickListeners();
         observeViewModel();
         setupMenu();
+        getParentFragmentManager().setFragmentResultListener(REQUEST_FOCUS_ALARM,
+                getViewLifecycleOwner(), (requestKey, result) -> {
+                    adapter.closeOpenedItem();
+                    for (int index = 0; index < binding.alarmList.getChildCount(); index++) {
+                        View item = binding.alarmList.getChildAt(index);
+                        item.setActivated(false);
+                        if (item.isFocused()) {
+                            item.clearFocus();
+                        }
+                    }
+                    notificationAlarmId = result.getLong(AlarmReceiver.EXTRA_ALARM_ID, -1);
+                    pendingNotificationFocus = notificationAlarmId > 0;
+                    focusRequestedAlarm();
+                });
 
         // 检查并更新过期的闹钟
         viewModel.checkAndUpdateExpiredAlarms();
@@ -125,11 +147,27 @@ public class AlarmFragment extends Fragment implements AlarmAdapter.OnAlarmActio
         adapter = new AlarmAdapter(this);
         binding.alarmList.setAdapter(adapter);
         binding.alarmList.setLayoutManager(new LinearLayoutManager(requireContext()));
+        binding.alarmList.addOnChildAttachStateChangeListener(
+                new RecyclerView.OnChildAttachStateChangeListener() {
+                    @Override
+                    public void onChildViewAttachedToWindow(@NonNull View view) {
+                        if (binding != null) {
+                            binding.alarmList.post(AlarmFragment.this::highlightRequestedAlarm);
+                        }
+                    }
+
+                    @Override
+                    public void onChildViewDetachedFromWindow(@NonNull View view) {
+                        view.setActivated(false);
+                    }
+                });
+        binding.alarmList.addOnLayoutChangeListener((view, left, top, right, bottom,
+                oldLeft, oldTop, oldRight, oldBottom) -> highlightRequestedAlarm());
     }
 
     private void observeViewModel() {
         viewModel.getAllAlarms().observe(getViewLifecycleOwner(), alarms -> {
-            adapter.submitList(alarms);
+            adapter.submitList(alarms, this::focusRequestedAlarm);
             binding.emptyView.setVisibility(alarms == null || alarms.isEmpty() ? View.VISIBLE : View.GONE);
         });
 
@@ -143,6 +181,61 @@ public class AlarmFragment extends Fragment implements AlarmAdapter.OnAlarmActio
                 viewModel.resetAlarmUpdated();
             }
         });
+    }
+
+    private void focusRequestedAlarm() {
+        if (binding == null || notificationAlarmId <= 0) {
+            return;
+        }
+        for (int position = 0; position < adapter.getCurrentList().size(); position++) {
+            if (adapter.getCurrentList().get(position).getId() == notificationAlarmId) {
+                if (pendingNotificationFocus) {
+                    ((LinearLayoutManager) binding.alarmList.getLayoutManager())
+                            .scrollToPositionWithOffset(position, 0);
+                }
+                binding.alarmList.post(this::highlightRequestedAlarm);
+                return;
+            }
+        }
+        // 保留目标 ID 等待后续列表提交；已删除的 ID 不会误选其它项目。
+    }
+
+    private void highlightRequestedAlarm() {
+        if (binding == null || notificationAlarmId <= 0) {
+            return;
+        }
+        RecyclerView list = binding.alarmList;
+        for (int index = 0; index < list.getChildCount(); index++) {
+            View item = list.getChildAt(index);
+            int position = list.getChildAdapterPosition(item);
+            boolean requested = position != RecyclerView.NO_POSITION
+                    && position < adapter.getCurrentList().size()
+                    && adapter.getCurrentList().get(position).getId() == notificationAlarmId;
+            item.setActivated(requested);
+            if (requested && pendingNotificationFocus) {
+                pendingNotificationFocus = false;
+                item.requestFocus();
+                adapter.closeOpenedItem();
+                item.findViewById(R.id.contentLayout).performClick();
+                if (item.findViewById(R.id.buttonLayout).getVisibility() != View.VISIBLE) {
+                    long requestedId = notificationAlarmId;
+                    // 沿用卡片点击的防抖窗口，快速连续点通知时补一次展开。
+                    list.postDelayed(() -> {
+                        if (binding == null || binding.alarmList != list
+                                || notificationAlarmId != requestedId) {
+                            return;
+                        }
+                        int currentPosition = list.getChildAdapterPosition(item);
+                        if (currentPosition != RecyclerView.NO_POSITION
+                                && currentPosition < adapter.getCurrentList().size()
+                                && adapter.getCurrentList().get(currentPosition).getId() == requestedId
+                                && item.findViewById(R.id.buttonLayout).getVisibility() != View.VISIBLE) {
+                            item.findViewById(R.id.contentLayout).performClick();
+                        }
+                    }, 300);
+                }
+            }
+        }
     }
 
     /**
@@ -269,6 +362,12 @@ public class AlarmFragment extends Fragment implements AlarmAdapter.OnAlarmActio
                         REQUEST_NOTIFICATION_PERMISSION);
             }
         }
+    }
+
+    @Override
+    public void onSaveInstanceState(@NonNull Bundle outState) {
+        super.onSaveInstanceState(outState);
+        outState.putLong(REQUEST_FOCUS_ALARM, notificationAlarmId);
     }
 
     @Override

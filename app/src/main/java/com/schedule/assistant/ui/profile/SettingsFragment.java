@@ -7,6 +7,8 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.TextView;
 import androidx.activity.OnBackPressedCallback;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.appcompat.widget.Toolbar;
@@ -26,6 +28,7 @@ import com.schedule.assistant.data.AppDatabase;
 import com.schedule.assistant.data.dao.UserSettingsDao;
 import com.schedule.assistant.data.entity.UserSettings;
 import com.schedule.assistant.util.DateFontScale;
+import com.schedule.assistant.service.NotificationService;
 
 /**
  * 设置页面Fragment
@@ -51,6 +54,14 @@ public class SettingsFragment extends Fragment {
     private TextView dateFontPreview;
     private SavedStateHandle savedStateHandle;
     private SwitchMaterial syncSystemAlarmSwitch;
+    private final ActivityResultLauncher<String> notificationPermissionLauncher =
+            registerForActivityResult(new ActivityResultContracts.RequestPermission(), granted -> {
+                if (notificationSwitch != null && getView() != null) {
+                    notificationSwitch.setChecked(granted);
+                    notificationTimeSlider.setEnabled(granted);
+                }
+                saveNotificationSettings(granted);
+            });
 
     @Override
     public void onCreate(@Nullable Bundle savedInstanceState) {
@@ -192,6 +203,9 @@ public class SettingsFragment extends Fragment {
         notificationSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
             saveNotificationSettings(isChecked);
             notificationTimeSlider.setEnabled(isChecked);
+        });
+        notificationSwitch.setOnClickListener(view -> {
+            if (notificationSwitch.isChecked()) requestNotificationPermission();
         });
 
         // 系统闹钟同步开关监听器
@@ -341,12 +355,15 @@ public class SettingsFragment extends Fragment {
      * @param enabled 通知是否启用
      */
     private void saveNotificationSettings(boolean enabled) {
+        if (!isAdded()) return;
+        android.content.Context application = requireContext().getApplicationContext();
         new Thread(() -> {
             try {
                 UserSettings settings = userSettingsDao.getUserSettings();
                 if (settings != null) {
                     userSettingsDao.updateNotificationEnabled(settings.getId(), enabled);
                 }
+                NotificationService.refresh(application);
             } catch (Exception e) {
                 Log.e(TAG, "Error saving notification settings", e);
             }
@@ -359,13 +376,13 @@ public class SettingsFragment extends Fragment {
      * @param minutes 提前通知的分钟数
      */
     private void saveNotificationTime(int minutes) {
+        android.content.Context application = requireContext().getApplicationContext();
         new Thread(() -> {
             try {
                 UserSettings settings = userSettingsDao.getUserSettings();
                 if (settings != null) {
                     userSettingsDao.updateNotificationAdvanceTime(settings.getId(), minutes);
-                    // 更新应用的通知设置
-                    updateNotificationSettings(settings.isNotificationEnabled());
+                    NotificationService.refresh(application);
                 }
             } catch (Exception e) {
                 Log.e(TAG, "Error saving notification time", e);
@@ -373,39 +390,12 @@ public class SettingsFragment extends Fragment {
         }).start();
     }
 
-    /**
-     * 更新应用的通知设置
-     * 
-     * @param enabled 是否启用通知
-     */
-    private void updateNotificationSettings(boolean enabled) {
-        try {
-            if (enabled) {
-                // 请求通知权限
-                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
-                    requestNotificationPermission();
-                }
-                // TODO: 实现通知服务的启动逻辑
-            }
-        } catch (Exception e) {
-            Log.e(TAG, "Error updating notification settings", e);
-        }
-    }
-
     private void requestNotificationPermission() {
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
-            registerForActivityResult(
-                    new androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
-                    isGranted -> {
-                        if (isGranted) {
-                            // 权限已授予，启用通知
-                            notificationSwitch.setChecked(true);
-                        } else {
-                            // 权限被拒绝，禁用通知
-                            notificationSwitch.setChecked(false);
-                            saveNotificationSettings(false);
-                        }
-                    }).launch(android.Manifest.permission.POST_NOTIFICATIONS);
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU
+                && androidx.core.content.ContextCompat.checkSelfPermission(requireContext(),
+                        android.Manifest.permission.POST_NOTIFICATIONS)
+                        != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            notificationPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS);
         }
     }
 

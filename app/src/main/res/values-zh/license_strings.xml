@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="license_loading">正在读取开源许可...</string>
+    <string name="license_load_error">开源许可读取失败，请重新打开页面。</string>
+    <string name="license_intro">以下列出应用的直接及传递运行依赖。平台与元数据已单独标记，构建和测试工具不在其中。\n完整许可、版权及附带声明均已内置，无需联网。相同文本在下方只展示一次。</string>
+    <string name="license_label">许可：</string>
+    <string name="license_notices_label">正文及声明：</string>
+    <string name="license_metadata_note">平台与元数据（未独立打包）</string>
+    <string name="license_full_text_heading">完整许可与版权声明</string>
+    <string name="license_group_androidx">AndroidX</string>
+    <string name="license_group_google">Google 开源库</string>
+    <string name="license_group_kotlin">Kotlin 与协程</string>
+    <string name="license_group_other">其他开源库</string>
+    <string name="license_group_metadata">平台与元数据</string>
+</resources>
