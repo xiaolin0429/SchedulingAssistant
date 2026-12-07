@@ -154,21 +154,19 @@ public class AlarmViewModel extends AndroidViewModel {
     }
 
     /**
-     * 检查并更新过期的闹钟时间
-     * 对于非重复的闹钟，如果时间已过期，将自动设置为下一个相同时间点
+     * 停用过期的单次闹钟，保留原时间，不因打开列表再次续排
      */
     public void checkAndUpdateExpiredAlarms() {
         List<AlarmEntity> alarms = allAlarms.getValue();
         if (alarms != null) {
             long currentTime = System.currentTimeMillis();
             for (AlarmEntity alarm : alarms) {
-                if (alarm.isEnabled() && !alarm.isRepeat() && alarm.getTimeInMillis() < currentTime) {
-                    Calendar calendar = Calendar.getInstance();
-                    calendar.setTimeInMillis(alarm.getTimeInMillis());
-                    // 设置为下一天的相同时间
-                    calendar.add(Calendar.DAY_OF_MONTH, 1);
-                    alarm.setTimeInMillis(calendar.getTimeInMillis());
-                    repository.update(alarm);
+                if (alarm.isEnabled()
+                        && (!alarm.isRepeat() || (alarm.getRepeatDays() & 0x7f) == 0)
+                        && alarm.getTimeInMillis() <= currentTime) {
+                    alarm.setEnabled(false);
+                    repository.updateEnabled(alarm.getId(), false);
+                    alarmScheduler.scheduleAlarm(alarm);
                 }
             }
         }

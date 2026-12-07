@@ -17,7 +17,9 @@ import androidx.navigation.NavController;
 import androidx.navigation.fragment.NavHostFragment;
 import com.google.android.material.bottomnavigation.BottomNavigationView;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.schedule.assistant.receiver.AlarmReceiver;
 import com.schedule.assistant.service.DataBackupService;
+import com.schedule.assistant.ui.alarm.AlarmFragment;
 import java.io.File;
 import java.util.Locale;
 
@@ -42,10 +44,45 @@ public class MainActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
         setupNavigation();
+        handleAlarmIntent(getIntent());
 
         // 注册广播接收器
         IntentFilter filter = new IntentFilter("com.schedule.assistant.ACTION_SHOW_RESTORE_DIALOG");
         ContextCompat.registerReceiver(this, restoreDialogReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED);
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleAlarmIntent(intent);
+    }
+
+    @Override
+    protected void onPostResume() {
+        super.onPostResume();
+        handleAlarmIntent(getIntent());
+    }
+
+    private void handleAlarmIntent(Intent intent) {
+        if (intent == null || !intent.hasExtra(AlarmReceiver.EXTRA_ALARM_ID)
+                || navController == null || getSupportFragmentManager().isStateSaved()) {
+            return;
+        }
+        long alarmId = intent.getLongExtra(AlarmReceiver.EXTRA_ALARM_ID, -1);
+        if (alarmId > 0) {
+            NavHostFragment host = (NavHostFragment) getSupportFragmentManager()
+                    .findFragmentById(R.id.nav_host_fragment);
+            if (host == null || host.getChildFragmentManager().isStateSaved()) {
+                return;
+            }
+            Bundle result = new Bundle();
+            result.putLong(AlarmReceiver.EXTRA_ALARM_ID, alarmId);
+            host.getChildFragmentManager().setFragmentResult(AlarmFragment.REQUEST_FOCUS_ALARM, result);
+            BottomNavigationView navigation = findViewById(R.id.nav_view);
+            navigation.setSelectedItemId(R.id.navigation_alarm);
+        }
+        intent.removeExtra(AlarmReceiver.EXTRA_ALARM_ID);
     }
 
     @Override

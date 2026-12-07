@@ -5,6 +5,7 @@ import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.net.Uri;
 import android.os.Build;
 import android.provider.AlarmClock;
 import android.provider.Settings;
@@ -130,6 +131,22 @@ public class AlarmScheduler {
         return -1;
     }
 
+    public void rescheduleAfterTrigger(AlarmEntity alarm) {
+        AlarmDao dao = AppDatabase.getDatabase(context).alarmDao();
+        long now = System.currentTimeMillis();
+        long nextTime = nextTriggerAfterBoot(alarm,
+                Math.max(now, alarm.getTimeInMillis()), ZoneId.systemDefault());
+        if (alarm.isRepeat() && (alarm.getRepeatDays() & 0x7f) != 0 && nextTime > now) {
+            alarm.setTimeInMillis(nextTime);
+            dao.updateScheduledTime(alarm.getId(), nextTime);
+            scheduleAlarm(alarm);
+        } else {
+            alarm.setEnabled(false);
+            dao.updateEnabled(alarm.getId(), false);
+            cancelAppAlarm(alarm);
+        }
+    }
+
     /**
      * 处理闹钟状态变更
      * 
@@ -207,16 +224,8 @@ public class AlarmScheduler {
                 + ", time=" + new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss",
                         java.util.Locale.getDefault()).format(new java.util.Date(alarm.getTimeInMillis())));
 
-        Intent intent = new Intent(context, AlarmReceiver.class);
-        intent.setAction(AlarmReceiver.ACTION_ALARM_TRIGGERED);
-        intent.putExtra(AlarmReceiver.EXTRA_ALARM_ID, alarm.getId());
-        intent.putExtra(AlarmReceiver.EXTRA_ALARM_NAME, alarm.getName());
-
-        PendingIntent pendingIntent = PendingIntent.getBroadcast(
-                context,
-                (int) alarm.getId(),
-                intent,
-                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        cancelLegacyAppAlarm(alarm);
+        PendingIntent pendingIntent = appAlarmPendingIntent(alarm);
 
         if (alarm.isEnabled()) {
             android.util.Log.d(TAG, "设置应用内闹钟");
@@ -227,6 +236,33 @@ public class AlarmScheduler {
                     pendingIntent);
         } else {
             android.util.Log.d(TAG, "取消应用内闹钟");
+            alarmManager.cancel(pendingIntent);
+        }
+    }
+
+    private PendingIntent appAlarmPendingIntent(AlarmEntity alarm) {
+        Intent intent = new Intent(context, AlarmReceiver.class)
+                .setAction(AlarmReceiver.ACTION_ALARM_TRIGGERED)
+                .setData(Uri.parse("schedule-assistant://alarm/trigger/" + alarm.getId()))
+                .putExtra(AlarmReceiver.EXTRA_ALARM_ID, alarm.getId())
+                .putExtra(AlarmReceiver.EXTRA_ALARM_NAME, alarm.getName())
+                .putExtra(AlarmReceiver.EXTRA_ALARM_TIME, alarm.getTimeInMillis());
+        return PendingIntent.getBroadcast(context, (int) alarm.getId(), intent,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    private void cancelAppAlarm(AlarmEntity alarm) {
+        alarmManager.cancel(appAlarmPendingIntent(alarm));
+        cancelLegacyAppAlarm(alarm);
+    }
+
+    private void cancelLegacyAppAlarm(AlarmEntity alarm) {
+        // 升级后移除尚未带完整 long ID URI 的旧注册，避免重复响铃。
+        Intent legacy = new Intent(context, AlarmReceiver.class)
+                .setAction(AlarmReceiver.ACTION_ALARM_TRIGGERED);
+        PendingIntent pendingIntent = PendingIntent.getBroadcast(context, (int) alarm.getId(),
+                legacy, PendingIntent.FLAG_NO_CREATE | PendingIntent.FLAG_IMMUTABLE);
+        if (pendingIntent != null) {
             alarmManager.cancel(pendingIntent);
         }
     }
@@ -298,24 +334,24 @@ public class AlarmScheduler {
     /**
      * 将重复日期位图转换为系统闹钟的星期数组
      * 应用内位图：
-     * - 位0（最低位）= 周一
-     * - 位1 = 周二
-     * - 位2 = 周三
-     * - 位3 = 周四
-     * - 位4 = 周五
-     * - 位5 = 周六
-     * - 位6 = 周日
-     * 系统闹钟：1-7 = 周一到周日
+     * - 位0（最低位）= 周日
+     * - 位1 = 周一
+     * - 位2 = 周二
+     * - 位3 = 周三
+     * - 位4 = 周四
+     * - 位5 = 周五
+     * - 位6 = 周六
+     * 系统闹钟使用 Calendar：1 = 周日，2-7 = 周一到周六
      */
     private ArrayList<Integer> getDaysOfWeek(int repeatDays) {
         ArrayList<Integer> days = new ArrayList<>();
-        // 处理周一到周六 (位0-5 对应数字1-6)
+        // 处理周日到周五（位0-5 对应 Calendar 常量1-6）
         for (int i = 0; i < 6; i++) {
             if ((repeatDays & (1 << i)) != 0) {
                 days.add(i + 1); // 位0->1, 位1->2, ..., 位5->6
             }
         }
-        // 处理周日 (位6 对应数字7)
+        // 处理周六（位6 对应 Calendar.SATURDAY = 7）
         if ((repeatDays & (1 << 6)) != 0) {
             days.add(7);
         }
@@ -328,13 +364,7 @@ public class AlarmScheduler {
      */
     public void cancelAlarm(AlarmEntity alarm) {
         // 取消应用内闹钟
-        Intent intent = new Intent(context, AlarmReceiver.class);
-        PendingIntent pendingIntent = PendingIntent.getBroadcast(
-                context,
-                (int) alarm.getId(),
-                intent,
-                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        alarmManager.cancel(pendingIntent);
+        cancelAppAlarm(alarm);
 
         // 在后台线程中获取用户设置
         new Thread(() -> {

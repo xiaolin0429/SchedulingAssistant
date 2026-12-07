@@ -24,6 +24,7 @@ import com.schedule.assistant.data.AppDatabase;
 import com.schedule.assistant.data.dao.UserSettingsDao;
 import com.schedule.assistant.data.entity.UserSettings;
 import com.schedule.assistant.service.DataBackupService;
+import com.schedule.assistant.service.NotificationService;
 import com.schedule.assistant.util.DateFontScale;
 
 import java.io.File;
@@ -51,6 +52,7 @@ public class SchedulingAssistantApp extends Application {
         AndroidThreeTen.init(this);
 
         reloadSettings();
+        executor.execute(() -> NotificationService.observeChanges(this));
 
         // 在后台线程中检查备份文件
         executor.execute(this::checkForBackupFiles);
@@ -70,6 +72,7 @@ public class SchedulingAssistantApp extends Application {
             @Override
             public void onActivityResumed(@NonNull Activity activity) {
                 currentActivity = activity;
+                NotificationService.refresh(SchedulingAssistantApp.this);
             }
 
             @Override

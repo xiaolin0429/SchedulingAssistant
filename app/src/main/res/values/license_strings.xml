@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="license_loading">Loading open source licenses...</string>
+    <string name="license_load_error">Could not load open source licenses. Please reopen this page.</string>
+    <string name="license_intro">Direct and transitive runtime dependencies are listed below. Platforms and metadata are marked separately; build and test tools are excluded.\nFull licenses, copyright notices and acknowledgements are bundled for offline reading. Shared texts are shown once below.</string>
+    <string name="license_label">License: </string>
+    <string name="license_notices_label">Full text and notices: </string>
+    <string name="license_metadata_note">Platform / metadata (not packaged independently)</string>
+    <string name="license_full_text_heading">Full Licenses and Copyright Notices</string>
+    <string name="license_group_androidx">AndroidX</string>
+    <string name="license_group_google">Google Libraries</string>
+    <string name="license_group_kotlin">Kotlin and Coroutines</string>
+    <string name="license_group_other">Other Open Source Libraries</string>
+    <string name="license_group_metadata">Platforms and Metadata</string>
+</resources>

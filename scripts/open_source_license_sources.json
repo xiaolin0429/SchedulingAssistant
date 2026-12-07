@@ -1,0 +1,83 @@
+{
+  "primaryLicenseDocuments": {
+    "Apache-2.0": "apache-2.0",
+    "MIT": "calendarview-mit",
+    "BSD-3-Clause": "threetenbp-bsd"
+  },
+  "licenseOverrides": {
+    "com.github.PhilJay:MPAndroidChart:v3.1.0": "Apache-2.0",
+    "com.google.guava:listenablefuture:1.0": "Apache-2.0"
+  },
+  "additionalLicenses": {
+    "org.jetbrains.kotlin:kotlin-stdlib:2.2.10": ["BSD-3-Clause", "BSL-1.0"],
+    "com.jakewharton.threetenabp:threetenabp:1.4.6": ["LicenseRef-Public-Domain"]
+  },
+  "documents": {
+    "apache-2.0": {
+      "title": "Apache License 2.0",
+      "licenses": ["Apache-2.0"],
+      "url": "https://raw.githubusercontent.com/PhilJay/MPAndroidChart/v3.1.0/LICENSE"
+    },
+    "calendarview-mit": {
+      "title": "CalendarView: MIT License",
+      "licenses": ["MIT"],
+      "url": "https://raw.githubusercontent.com/kizitonwose/CalendarView/1.0.4/LICENSE.md"
+    },
+    "threetenbp-bsd": {
+      "title": "Kotlin / ThreeTenBP: BSD 3-Clause License",
+      "licenses": ["BSD-3-Clause"],
+      "url": "https://raw.githubusercontent.com/JetBrains/kotlin/v2.2.10/license/third_party/threetenbp_license.txt",
+      "coordinates": ["org.jetbrains.kotlin:kotlin-stdlib:2.2.10"]
+    },
+    "kotlin-boost": {
+      "title": "Kotlin: Boost Software License 1.0",
+      "licenses": ["BSL-1.0"],
+      "url": "https://raw.githubusercontent.com/JetBrains/kotlin/v2.2.10/license/third_party/boost_LICENSE.txt",
+      "coordinates": ["org.jetbrains.kotlin:kotlin-stdlib:2.2.10"]
+    },
+    "kotlin-guava": {
+      "title": "Kotlin: Guava License",
+      "licenses": ["Apache-2.0"],
+      "url": "https://raw.githubusercontent.com/JetBrains/kotlin/v2.2.10/license/third_party/guava_license.txt",
+      "coordinates": ["org.jetbrains.kotlin:kotlin-stdlib:2.2.10"]
+    },
+    "kotlin-gwt": {
+      "title": "Kotlin: GWT License",
+      "licenses": ["Apache-2.0"],
+      "url": "https://raw.githubusercontent.com/JetBrains/kotlin/v2.2.10/license/third_party/gwt_license.txt",
+      "coordinates": ["org.jetbrains.kotlin:kotlin-stdlib:2.2.10"]
+    },
+    "kotlin-copyright": {
+      "title": "Kotlin 1.8.22: Copyright",
+      "licenses": [],
+      "url": "https://raw.githubusercontent.com/JetBrains/kotlin/v1.8.22/license/COPYRIGHT_HEADER.txt",
+      "coordinates": ["org.jetbrains.kotlin:kotlin-bom:1.8.22", "org.jetbrains.kotlin:kotlin-stdlib-jdk7:1.8.22", "org.jetbrains.kotlin:kotlin-stdlib-jdk8:1.8.22"]
+    },
+    "colorpicker-license": {
+      "title": "ColorPicker: License and Copyright",
+      "licenses": ["Apache-2.0"],
+      "url": "https://raw.githubusercontent.com/Dhaval2404/ColorPicker/2.3/LICENSE",
+      "coordinates": ["com.github.Dhaval2404:ColorPicker:2.3"]
+    },
+    "mpandroidchart-notice": {
+      "title": "MPAndroidChart: Copyright Notice",
+      "licenses": [],
+      "url": "https://raw.githubusercontent.com/PhilJay/MPAndroidChart/v3.1.0/README.md",
+      "excerpt": "Copyright 2018 Philipp Jahoda\n\nLicensed under the Apache License, Version 2.0 (the \"License\");\nyou may not use this file except in compliance with the License.\nYou may obtain a copy of the License at\n\n> http://www.apache.org/licenses/LICENSE-2.0\n\nUnless required by applicable law or agreed to in writing, software\ndistributed under the License is distributed on an \"AS IS\" BASIS,\nWITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.\nSee the License for the specific language governing permissions and\nlimitations under the License.",
+      "coordinates": ["com.github.PhilJay:MPAndroidChart:v3.1.0"]
+    },
+    "threetenabp-notice": {
+      "title": "ThreeTenABP: Copyright Notice",
+      "licenses": [],
+      "url": "https://raw.githubusercontent.com/JakeWharton/ThreeTenABP/1.4.6/README.md",
+      "excerpt": "    Copyright (C) 2015 Jake Wharton\n\n    Licensed under the Apache License, Version 2.0 (the \"License\");\n    you may not use this file except in compliance with the License.\n    You may obtain a copy of the License at\n\n       http://www.apache.org/licenses/LICENSE-2.0\n\n    Unless required by applicable law or agreed to in writing, software\n    distributed under the License is distributed on an \"AS IS\" BASIS,\n    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.\n    See the License for the specific language governing permissions and\n    limitations under the License.",
+      "coordinates": ["com.jakewharton.threetenabp:threetenabp:1.4.6"]
+    },
+    "tzdb-license": {
+      "title": "ThreeTenABP bundled TZDB 2023cgtz: Public Domain",
+      "licenses": ["LicenseRef-Public-Domain"],
+      "url": "https://raw.githubusercontent.com/JodaOrg/global-tz/2023cgtz/LICENSE",
+      "coordinates": ["com.jakewharton.threetenabp:threetenabp:1.4.6"]
+    }
+  }
+}
