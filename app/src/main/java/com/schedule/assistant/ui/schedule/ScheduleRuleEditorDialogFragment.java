@@ -4,6 +4,7 @@ import static com.schedule.assistant.ui.schedule.ScheduleRuleUi.*;
 
 import android.app.Application;
 import android.content.Context;
+import android.content.DialogInterface;
 import android.os.Bundle;
 import android.util.Log;
 import android.view.LayoutInflater;
@@ -38,6 +39,10 @@ import com.schedule.assistant.data.entity.ShiftTypeEntity;
 import com.schedule.assistant.data.repository.ScheduleRuleStore;
 import com.schedule.assistant.data.repository.ShiftTypeRepository;
 import com.schedule.assistant.databinding.DialogScheduleRuleEditorBinding;
+import com.schedule.assistant.logging.OperationLog;
+import com.schedule.assistant.logging.OperationLog.Action;
+import com.schedule.assistant.logging.OperationLog.Details;
+import com.schedule.assistant.logging.OperationLog.Outcome;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -91,6 +96,30 @@ public class ScheduleRuleEditorDialogFragment extends BottomSheetDialogFragment 
         return GSON.fromJson(bundle.getString(DRAFT), ScheduleRule.class);
     }
 
+    /** 打开编辑器时记录的动作：复制入口单独标记，草稿只影响本次应用。 */
+    public static Action trackedAction(Mode mode) {
+        switch (mode) {
+            case EDIT: return Action.RULE_EDIT;
+            case COPY: return Action.RULE_COPY;
+            case DRAFT: return Action.RULE_SELECT;
+            default: return Action.RULE_CREATE;
+        }
+    }
+
+    @Override
+    public void onCancel(@NonNull DialogInterface dialog) {
+        // 返回键、下滑和点击外部都是用户取消；保存成功或界面重建不会走到这里。
+        OperationLog.record(mode == Mode.DRAFT ? Action.RULE_CANCEL : trackedAction(mode),
+                Outcome.CANCELLED, editorReference());
+        super.onCancel(dialog);
+    }
+
+    /** 编辑已有模板时附匿名引用；新建、复制和草稿没有模板记录。 */
+    private Details editorReference() {
+        return draft == null || draft.id == 0 ? OperationLog.details()
+                : OperationLog.details().ref("rule", draft.id);
+    }
+
     @Override
     public void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -135,7 +164,11 @@ public class ScheduleRuleEditorDialogFragment extends BottomSheetDialogFragment 
         binding.scheduleEditorTitle.setText(mode.title);
         binding.scheduleEditorNameLayout.setVisibility(mode == Mode.DRAFT ? View.GONE : View.VISIBLE);
         binding.scheduleEditorName.setText(draft.name);
-        binding.scheduleEditorCancel.setOnClickListener(v -> dismiss());
+        binding.scheduleEditorCancel.setOnClickListener(v -> {
+            OperationLog.record(mode == Mode.DRAFT ? Action.RULE_CANCEL : trackedAction(mode),
+                    Outcome.CANCELLED, editorReference());
+            dismiss();
+        });
         binding.scheduleEditorSave.setOnClickListener(v -> submit());
         binding.scheduleEditorSave.setEnabled(false);
         restoreDatePicker(this, ANCHOR, value -> setDate(v -> draft.anchor = v, value));
@@ -404,13 +437,19 @@ public class ScheduleRuleEditorDialogFragment extends BottomSheetDialogFragment 
             if (draft.name.isEmpty()) {
                 binding.scheduleEditorNameLayout.setError(getString(R.string.schedule_rule_name_required));
                 binding.scheduleEditorName.requestFocus();
+                OperationLog.record(trackedAction(mode), Outcome.BLOCKED,
+                        editorReference().put("reason", "EMPTY"));
                 return;
             }
             binding.scheduleEditorNameLayout.setError(null);
         }
         int error = validationError();
         showError(error);
-        if (error != 0) return;
+        if (error != 0) {
+            OperationLog.record(trackedAction(mode), Outcome.BLOCKED,
+                    editorReference().put("reason", "INVALID_INPUT"));
+            return;
+        }
 
         ScheduleRule result = GSON.fromJson(GSON.toJson(draft), ScheduleRule.class);
         if (result.kind != ScheduleRule.Kind.WEEK) result.weekly.clear();

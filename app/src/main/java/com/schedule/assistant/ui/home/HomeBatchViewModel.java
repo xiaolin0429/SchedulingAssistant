@@ -10,6 +10,9 @@ import com.schedule.assistant.data.repository.BatchScheduleApplication;
 import com.schedule.assistant.data.repository.BatchScheduleApplication.Preview;
 import com.schedule.assistant.data.repository.BatchScheduleApplication.Summary;
 import com.schedule.assistant.data.repository.ShiftRepository;
+import com.schedule.assistant.logging.OperationLog;
+import com.schedule.assistant.logging.OperationLog.Action;
+import com.schedule.assistant.logging.OperationLog.Outcome;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.ArrayList;
@@ -53,7 +56,13 @@ public final class HomeBatchViewModel extends AndroidViewModel {
         busy = false;
     }
     public void preview(Consumer<Preview> ready) {
-        if (busy || !draft.canPreview()) return;
+        if (busy) return;
+        if (!draft.canPreview()) {
+            // 选择替换备注却没有填写备注时被拦截；其余情况是日期或班次尚未选择。
+            OperationLog.record(Action.BATCH_PREVIEW, Outcome.BLOCKED, OperationLog.details()
+                    .put("reason", "REPLACE".equals(draft.getNotePolicy()) ? "EMPTY" : "INVALID_INPUT"));
+            return;
+        }
         BatchScheduleApplication.NotePolicy policy = draft.isOverwrite()
                 ? BatchScheduleApplication.NotePolicy.valueOf(draft.getNotePolicy()) : null;
         BatchScheduleApplication.Request request = new BatchScheduleApplication.Request(
@@ -89,8 +98,12 @@ public final class HomeBatchViewModel extends AndroidViewModel {
                 if (cleared || token != requestToken) return;
                 busy = false;
                 applying = false;
+                int selected = draft.getDates().size();
                 draft.exit();
                 preview = null;
+                // 实际写入结果由仓库记录；这里只说明批量模式随应用完成而退出。
+                OperationLog.record(Action.BATCH_EXIT, Outcome.CHANGED,
+                        OperationLog.details().put("selected_count", selected));
                 message = getApplication().getString(R.string.batch_calendar_summary,
                         summary.added + summary.filled, summary.overwritten,
                         summary.skipped, summary.unchanged);
@@ -137,8 +150,14 @@ public final class HomeBatchViewModel extends AndroidViewModel {
             draft.setOverwrite(state.getBoolean("batch_overwrite"));
             draft.setNotePolicy(state.getString("batch_policy", ""));
             draft.setNote(state.getString("batch_note", ""));
+            // 草稿由系统恢复，不记为用户选择。
+            OperationLog.recordSystem(Action.BATCH_SELECT, Outcome.CHANGED,
+                    OperationLog.details().put("selected_count", draft.getDates().size())
+                            .put("restored_count", draft.getDates().size()));
         } catch (RuntimeException invalidState) {
             draft.exit();
+            OperationLog.recordSystem(Action.BATCH_SELECT, Outcome.FAILED,
+                    OperationLog.details().put("reason", "INVALID_INPUT"));
         }
         preview = null;
         busy = false;

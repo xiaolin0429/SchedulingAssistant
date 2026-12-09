@@ -22,6 +22,9 @@ import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.activity.result.ActivityResultLauncher;
 import android.app.Activity;
 import androidx.activity.OnBackPressedCallback;
+import com.schedule.assistant.logging.OperationLog;
+import com.schedule.assistant.logging.OperationLog.Action;
+import com.schedule.assistant.logging.OperationLog.Outcome;
 
 import java.util.Objects;
 
@@ -38,8 +41,14 @@ public class ProfileFragment extends Fragment {
                     if (uri != null) {
                         profileImage.setImageURI(uri);
                         profileImage.setTag(uri);
+                        OperationLog.record(Action.AVATAR_SELECT, Outcome.CHANGED, OperationLog.details());
+                        return;
                     }
+                    // 选择器返回成功但没有带回图片：没有可选中的内容，不是用户取消。
+                    OperationLog.record(Action.AVATAR_SELECT, Outcome.SKIPPED, OperationLog.details());
+                    return;
                 }
+                OperationLog.record(Action.AVATAR_SELECT, Outcome.CANCELLED, OperationLog.details());
             });
 
     @Override
@@ -97,6 +106,7 @@ public class ProfileFragment extends Fragment {
     }
 
     private void openImageChooser() {
+        OperationLog.record(Action.AVATAR_SELECT, Outcome.STARTED, OperationLog.details());
         Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
         intent.setType("image/*");
         imagePickerLauncher.launch(Intent.createChooser(intent, "Select Picture"));
@@ -107,6 +117,8 @@ public class ProfileFragment extends Fragment {
         String email = Objects.requireNonNull(profileEmail.getText()).toString().trim();
 
         if (!email.isEmpty() && !Patterns.EMAIL_ADDRESS.matcher(email).matches()) {
+            OperationLog.record(Action.PROFILE_SAVE, Outcome.BLOCKED,
+                    OperationLog.details().put("reason", "INVALID_INPUT"));
             Toast.makeText(getActivity(), getString(R.string.invalid_email_format), Toast.LENGTH_SHORT).show();
             return;
         }
@@ -118,21 +130,36 @@ public class ProfileFragment extends Fragment {
             return;
         }
 
+        OperationLog.Operation operation = OperationLog.begin(Action.PROFILE_SAVE);
         new Thread(() -> {
-            UserProfile userProfile = userProfileDao.getUserProfile();
-            if (userProfile == null) {
-                userProfile = new UserProfile();
-                userProfile.setName(name);
-                userProfile.setImageUri(imageUriString);
-                userProfile.setEmail(email);
-                userProfileDao.insert(userProfile);
-            } else {
-                userProfileDao.updateProfile(userProfile.getId(), name, imageUriString, email);
-            }
+            try {
+                UserProfile userProfile = userProfileDao.getUserProfile();
+                // 只记录哪些字段发生变化，不记录字段内容。
+                String previousName = userProfile == null ? "" : userProfile.getName();
+                String previousEmail = userProfile == null ? "" : userProfile.getEmail();
+                String previousAvatar = userProfile == null ? "" : userProfile.getImageUri();
+                if (userProfile == null) {
+                    userProfile = new UserProfile();
+                    userProfile.setName(name);
+                    userProfile.setImageUri(imageUriString);
+                    userProfile.setEmail(email);
+                    userProfileDao.insert(userProfile);
+                } else {
+                    userProfileDao.updateProfile(userProfile.getId(), name, imageUriString, email);
+                }
+                operation.success(OperationLog.details()
+                        .put("name_changed", !Objects.equals(previousName, name))
+                        .put("email_changed", !Objects.equals(previousEmail, email))
+                        .put("avatar_changed", !Objects.equals(previousAvatar, imageUriString)));
 
-            if (getActivity() != null) {
-                getActivity().runOnUiThread(() -> Toast
-                        .makeText(getActivity(), getString(R.string.profile_saved), Toast.LENGTH_SHORT).show());
+                if (getActivity() != null) {
+                    getActivity().runOnUiThread(() -> Toast
+                            .makeText(getActivity(), getString(R.string.profile_saved), Toast.LENGTH_SHORT).show());
+                }
+            } catch (RuntimeException e) {
+                // 记录实际结果后按原样向外抛出。
+                operation.fail(e);
+                throw e;
             }
         }).start();
     }

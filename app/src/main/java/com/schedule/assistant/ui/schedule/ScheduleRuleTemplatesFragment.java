@@ -27,6 +27,9 @@ import com.schedule.assistant.data.repository.ScheduleRuleStore;
 import com.schedule.assistant.data.repository.ShiftTypeRepository;
 import com.schedule.assistant.databinding.FragmentScheduleRuleTemplatesBinding;
 import com.schedule.assistant.databinding.ItemScheduleRuleTemplateBinding;
+import com.schedule.assistant.logging.OperationLog;
+import com.schedule.assistant.logging.OperationLog.Action;
+import com.schedule.assistant.logging.OperationLog.Outcome;
 import com.schedule.assistant.ui.dialog.AutoScheduleDialogFragment;
 
 import java.util.Collections;
@@ -67,6 +70,9 @@ public class ScheduleRuleTemplatesFragment extends Fragment {
 
     private void openEditor(@Nullable ScheduleRule template, ScheduleRuleEditorDialogFragment.Mode mode) {
         if (getChildFragmentManager().findFragmentByTag("schedule_rule_editor") == null) {
+            OperationLog.record(ScheduleRuleEditorDialogFragment.trackedAction(mode), Outcome.OPENED,
+                    template == null ? OperationLog.details()
+                            : OperationLog.details().ref("rule", template.id));
             ScheduleRuleEditorDialogFragment.create(mode, template)
                     .show(getChildFragmentManager(), "schedule_rule_editor");
         }
@@ -83,6 +89,8 @@ public class ScheduleRuleTemplatesFragment extends Fragment {
             } else if (item.getItemId() == R.id.schedule_manage_copy) {
                 openEditor(rule, ScheduleRuleEditorDialogFragment.Mode.COPY);
             } else if (item.getItemId() == R.id.schedule_manage_delete) {
+                OperationLog.record(Action.RULE_DELETE, Outcome.OPENED,
+                        OperationLog.details().ref("rule", rule.id));
                 confirmDelete(rule);
             } else {
                 return false;
@@ -97,7 +105,12 @@ public class ScheduleRuleTemplatesFragment extends Fragment {
         new MaterialAlertDialogBuilder(requireContext())
                 .setTitle(R.string.schedule_rule_delete)
                 .setMessage(getString(R.string.schedule_rule_delete_message, rule.name))
-                .setNegativeButton(R.string.cancel, null)
+                .setNegativeButton(R.string.cancel, (dialog, which) ->
+                        OperationLog.record(Action.RULE_DELETE, Outcome.CANCELLED,
+                                OperationLog.details().ref("rule", id)))
+                .setOnCancelListener(dialog ->
+                        OperationLog.record(Action.RULE_DELETE, Outcome.CANCELLED,
+                                OperationLog.details().ref("rule", id)))
                 .setPositiveButton(R.string.delete, (dialog, which) ->
                         AppDatabase.databaseWriteExecutor.execute(() -> {
                             try {
@@ -148,6 +161,8 @@ public class ScheduleRuleTemplatesFragment extends Fragment {
             row.scheduleTemplateUse.setEnabled(types != null && !unavailable);
             row.scheduleTemplateUse.setOnClickListener(v -> {
                 if (getChildFragmentManager().findFragmentByTag("auto_schedule") == null) {
+                    OperationLog.record(Action.RULE_PREVIEW, Outcome.OPENED,
+                            OperationLog.details().ref("rule", rule.id));
                     AutoScheduleDialogFragment.forTemplate(rule.id)
                             .show(getChildFragmentManager(), "auto_schedule");
                 }

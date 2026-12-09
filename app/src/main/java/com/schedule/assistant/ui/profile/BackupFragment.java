@@ -27,6 +27,9 @@ import com.schedule.assistant.R;
 import com.schedule.assistant.SchedulingAssistantApp;
 import com.schedule.assistant.adapter.BackupHistoryAdapter;
 import com.schedule.assistant.databinding.FragmentBackupBinding;
+import com.schedule.assistant.logging.OperationLog;
+import com.schedule.assistant.logging.OperationLog.Action;
+import com.schedule.assistant.logging.OperationLog.Outcome;
 import com.schedule.assistant.model.BackupHistoryItem;
 import com.schedule.assistant.service.DataBackupService;
 
@@ -50,6 +53,11 @@ public class BackupFragment extends Fragment implements BackupHistoryAdapter.OnB
         requestPermissionLauncher = registerForActivityResult(
                 new ActivityResultContracts.RequestPermission(),
                 isGranted -> {
+                    OperationLog.Details result = OperationLog.details()
+                            .put("permission", "STORAGE").put("enabled", isGranted);
+                    OperationLog.record(Action.PERMISSION_RESULT,
+                            isGranted ? Outcome.SUCCESS : Outcome.BLOCKED,
+                            isGranted ? result : result.put("reason", "PERMISSION_DENIED"));
                     if (isGranted) {
                         startBackup();
                     } else {
@@ -112,6 +120,8 @@ public class BackupFragment extends Fragment implements BackupHistoryAdapter.OnB
     }
 
     private void requestStoragePermission() {
+        OperationLog.Details request = OperationLog.details()
+                .put("permission", "STORAGE").put("source", "BACKUP");
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             try {
                 Intent intent = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION);
@@ -122,7 +132,10 @@ public class BackupFragment extends Fragment implements BackupHistoryAdapter.OnB
                 Intent intent = new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION);
                 startActivity(intent);
             }
+            // 系统设置页没有返回结果，这里只记录请求。
+            OperationLog.record(Action.PERMISSION_REQUEST, Outcome.STARTED, request);
         } else {
+            OperationLog.record(Action.PERMISSION_REQUEST, Outcome.STARTED, request);
             requestPermissionLauncher.launch(Manifest.permission.READ_EXTERNAL_STORAGE);
         }
     }
@@ -214,7 +227,12 @@ public class BackupFragment extends Fragment implements BackupHistoryAdapter.OnB
                 .setTitle(R.string.backup_restore)
                 .setMessage(R.string.backup_restore_confirm)
                 .setPositiveButton(R.string.confirm, (dialog, which) -> startRestore(item))
-                .setNegativeButton(R.string.cancel, null)
+                .setNegativeButton(R.string.cancel, (dialog, which) ->
+                        OperationLog.record(Action.BACKUP_RESTORE, Outcome.CANCELLED,
+                                OperationLog.details().put("source", "BACKUP")))
+                .setOnCancelListener(dialog ->
+                        OperationLog.record(Action.BACKUP_RESTORE, Outcome.CANCELLED,
+                                OperationLog.details().put("source", "BACKUP")))
                 .show();
     }
 
@@ -224,7 +242,7 @@ public class BackupFragment extends Fragment implements BackupHistoryAdapter.OnB
 
         showRestoreProgress(true);
         new Thread(() -> {
-            boolean success = backupService.restoreData(item.getBackupFile());
+            boolean success = backupService.restoreData(item.getBackupFile(), "BACKUP");
             if (getActivity() == null)
                 return;
 
@@ -262,18 +280,24 @@ public class BackupFragment extends Fragment implements BackupHistoryAdapter.OnB
                 .setTitle(R.string.backup_delete)
                 .setMessage(R.string.backup_delete_confirm)
                 .setPositiveButton(R.string.confirm, (dialog, which) -> deleteBackup(item))
-                .setNegativeButton(R.string.cancel, null)
+                .setNegativeButton(R.string.cancel, (dialog, which) ->
+                        OperationLog.record(Action.BACKUP_DELETE, Outcome.CANCELLED, OperationLog.details()))
+                .setOnCancelListener(dialog ->
+                        OperationLog.record(Action.BACKUP_DELETE, Outcome.CANCELLED, OperationLog.details()))
                 .show();
     }
 
     private void deleteBackup(BackupHistoryItem item) {
+        OperationLog.Operation operation = OperationLog.begin(Action.BACKUP_DELETE);
         if (item.getBackupFile().delete()) {
+            operation.success();
             adapter.removeItem(item);
             Toast.makeText(requireContext(), R.string.backup_delete_success, Toast.LENGTH_SHORT).show();
             if (adapter.getItemCount() == 0) {
                 binding.backupHistoryCard.setVisibility(View.GONE);
             }
         } else {
+            operation.finish(Outcome.FAILED, OperationLog.details().put("reason", "IO"));
             Toast.makeText(requireContext(), R.string.backup_delete_failed, Toast.LENGTH_SHORT).show();
         }
     }
@@ -283,7 +307,10 @@ public class BackupFragment extends Fragment implements BackupHistoryAdapter.OnB
                 .setTitle(R.string.clear_all_backups)
                 .setMessage(R.string.clear_all_backups_confirm)
                 .setPositiveButton(R.string.confirm, (dialog, which) -> clearAllBackups())
-                .setNegativeButton(R.string.cancel, null)
+                .setNegativeButton(R.string.cancel, (dialog, which) ->
+                        OperationLog.record(Action.BACKUP_CLEAR, Outcome.CANCELLED, OperationLog.details()))
+                .setOnCancelListener(dialog ->
+                        OperationLog.record(Action.BACKUP_CLEAR, Outcome.CANCELLED, OperationLog.details()))
                 .show();
     }
 

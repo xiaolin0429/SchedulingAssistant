@@ -1,5 +1,6 @@
 package com.schedule.assistant.ui.dialog;
 
+import android.content.DialogInterface;
 import android.os.Bundle;
 import android.text.TextUtils;
 import android.view.LayoutInflater;
@@ -15,6 +16,10 @@ import com.google.android.material.bottomsheet.BottomSheetDialogFragment;
 import com.schedule.assistant.R;
 import com.schedule.assistant.data.entity.Shift;
 import com.schedule.assistant.databinding.DialogNoteBinding;
+import com.schedule.assistant.logging.OperationLog;
+import com.schedule.assistant.logging.OperationLog.Action;
+import com.schedule.assistant.logging.OperationLog.Details;
+import com.schedule.assistant.logging.OperationLog.Outcome;
 import com.schedule.assistant.viewmodel.ShiftViewModel;
 
 import java.time.LocalDate;
@@ -66,8 +71,24 @@ public class NoteDialogFragment extends BottomSheetDialogFragment {
         }
     }
 
+    @Override
+    public void onCancel(@NonNull DialogInterface dialog) {
+        // 返回键、下滑和点击外部都是用户取消；保存后关闭不会走到这里。
+        OperationLog.record(Action.NOTE_SAVE, Outcome.CANCELLED, dateReference());
+        super.onCancel(dialog);
+    }
+
+    /** 只用匿名日期引用关联当天的保存与删除，不记录备注。 */
+    private Details dateReference() {
+        Bundle args = getArguments();
+        return OperationLog.details().ref("date", args == null ? null : args.getString("date"));
+    }
+
     private void setupListeners() {
-        binding.cancelButton.setOnClickListener(v -> dismiss());
+        binding.cancelButton.setOnClickListener(v -> {
+            OperationLog.record(Action.NOTE_SAVE, Outcome.CANCELLED, dateReference());
+            dismiss();
+        });
         binding.confirmButton.setOnClickListener(v -> saveNote());
     }
 
@@ -76,6 +97,8 @@ public class NoteDialogFragment extends BottomSheetDialogFragment {
         
         if (note.length() > MAX_NOTE_LENGTH) {
             binding.noteLayout.setError(getString(R.string.error_note_too_long));
+            OperationLog.record(Action.NOTE_SAVE, Outcome.BLOCKED,
+                    dateReference().put("reason", "INVALID_INPUT"));
             return;
         }
 

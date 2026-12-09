@@ -16,6 +16,9 @@ import com.google.android.material.button.MaterialButton;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.schedule.assistant.R;
 import com.schedule.assistant.databinding.FragmentClearCacheBinding;
+import com.schedule.assistant.logging.OperationLog;
+import com.schedule.assistant.logging.OperationLog.Action;
+import com.schedule.assistant.logging.OperationLog.Outcome;
 import com.schedule.assistant.service.CacheService;
 
 /**
@@ -64,7 +67,10 @@ public class ClearCacheFragment extends Fragment {
                 .setTitle(R.string.clear_cache)
                 .setMessage(R.string.clear_cache_confirm)
                 .setPositiveButton(android.R.string.ok, (dialog, which) -> clearCache())
-                .setNegativeButton(android.R.string.cancel, null)
+                .setNegativeButton(android.R.string.cancel, (dialog, which) ->
+                        OperationLog.record(Action.CACHE_CLEAR, Outcome.CANCELLED, OperationLog.details()))
+                .setOnCancelListener(dialog ->
+                        OperationLog.record(Action.CACHE_CLEAR, Outcome.CANCELLED, OperationLog.details()))
                 .show();
     }
 

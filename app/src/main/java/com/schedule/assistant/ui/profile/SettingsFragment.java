@@ -27,6 +27,9 @@ import com.schedule.assistant.SchedulingAssistantApp;
 import com.schedule.assistant.data.AppDatabase;
 import com.schedule.assistant.data.dao.UserSettingsDao;
 import com.schedule.assistant.data.entity.UserSettings;
+import com.schedule.assistant.logging.OperationLog;
+import com.schedule.assistant.logging.OperationLog.Action;
+import com.schedule.assistant.logging.OperationLog.Outcome;
 import com.schedule.assistant.util.DateFontScale;
 import com.schedule.assistant.service.NotificationService;
 
@@ -54,13 +57,20 @@ public class SettingsFragment extends Fragment {
     private TextView dateFontPreview;
     private SavedStateHandle savedStateHandle;
     private SwitchMaterial syncSystemAlarmSwitch;
+    /** 正在把已保存的设置回显到控件；此时触发的监听不是用户操作。 */
+    private boolean restoringSettings;
     private final ActivityResultLauncher<String> notificationPermissionLauncher =
             registerForActivityResult(new ActivityResultContracts.RequestPermission(), granted -> {
+                OperationLog.Details permission = OperationLog.details()
+                        .put("permission", "NOTIFICATION").put("enabled", granted);
+                OperationLog.record(Action.PERMISSION_RESULT, granted ? Outcome.SUCCESS : Outcome.BLOCKED,
+                        granted ? permission : permission.put("reason", "PERMISSION_DENIED"));
                 if (notificationSwitch != null && getView() != null) {
                     notificationSwitch.setChecked(granted);
                     notificationTimeSlider.setEnabled(granted);
                 }
-                saveNotificationSettings(granted);
+                // 开关回到权限结果对应的状态时已经记录过这一次写入，这里不重复记录。
+                saveNotificationSettings(granted, null);
             });
 
     @Override
@@ -129,17 +139,20 @@ public class SettingsFragment extends Fragment {
             int minutes = (int) value;
             notificationTimeText.setText(getString(R.string.notification_time_format, minutes));
             if (fromUser) {
-                saveNotificationTime(minutes);
+                // 同一次调整会依次通知两处已注册的监听，日志只由第一处创建的操作记录。
+                saveNotificationTime(minutes, null);
             }
         });
 
         // 加载用户设置
         viewModel.getUserSettings().observe(getViewLifecycleOwner(), settings -> {
             if (settings != null) {
-                notificationSwitch.setChecked(settings.isNotificationEnabled());
-                notificationTimeSlider.setValue(settings.getNotificationAdvanceTime());
-                notificationTimeText.setText(getString(R.string.notification_time_format,
-                        settings.getNotificationAdvanceTime()));
+                reflectSettings(() -> {
+                    notificationSwitch.setChecked(settings.isNotificationEnabled());
+                    notificationTimeSlider.setValue(settings.getNotificationAdvanceTime());
+                    notificationTimeText.setText(getString(R.string.notification_time_format,
+                            settings.getNotificationAdvanceTime()));
+                });
             }
         });
 
@@ -201,7 +214,9 @@ public class SettingsFragment extends Fragment {
     private void setupListeners() {
         // 通知开关监听器
         notificationSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
-            saveNotificationSettings(isChecked);
+            saveNotificationSettings(isChecked, restoringSettings ? null
+                    : OperationLog.begin(Action.SETTING_CHANGE, OperationLog.details()
+                            .put("setting", "NOTIFICATION").put("enabled", isChecked)));
             notificationTimeSlider.setEnabled(isChecked);
         });
         notificationSwitch.setOnClickListener(view -> {
@@ -210,7 +225,10 @@ public class SettingsFragment extends Fragment {
 
         // 系统闹钟同步开关监听器
         syncSystemAlarmSwitch
-                .setOnCheckedChangeListener((buttonView, isChecked) -> saveSyncSystemAlarmSettings(isChecked));
+                .setOnCheckedChangeListener((buttonView, isChecked) -> saveSyncSystemAlarmSettings(isChecked,
+                        restoringSettings ? null
+                                : OperationLog.begin(Action.SETTING_CHANGE, OperationLog.details()
+                                        .put("setting", "SYSTEM_ALARM").put("enabled", isChecked))));
 
         // 通知时间滑块监听器
         notificationTimeSlider.addOnChangeListener((slider, value, fromUser) -> {
@@ -310,7 +328,7 @@ public class SettingsFragment extends Fragment {
                 }
 
                 UserSettings finalSettings = settings;
-                requireActivity().runOnUiThread(() -> {
+                requireActivity().runOnUiThread(() -> reflectSettings(() -> {
                     // 设置通知状态
                     notificationSwitch.setChecked(finalSettings.isNotificationEnabled());
                     notificationTimeSlider.setValue(finalSettings.getNotificationAdvanceTime());
@@ -342,19 +360,30 @@ public class SettingsFragment extends Fragment {
                             languageSystemRadio.setChecked(true);
                             break;
                     }
-                });
+                }));
             } catch (Exception e) {
                 Log.e(TAG, "Error loading settings", e);
             }
         }).start();
     }
 
+    /** 用已保存的设置回显控件；回显同样会触发开关监听，但不是用户操作。 */
+    private void reflectSettings(Runnable controls) {
+        restoringSettings = true;
+        try {
+            controls.run();
+        } finally {
+            restoringSettings = false;
+        }
+    }
+
     /**
      * 保存通知设置
-     * 
-     * @param enabled 通知是否启用
+     *
+     * @param enabled    通知是否启用
+     * @param operation  这次写入对应的日志操作；重复写入同一目标状态时传 null，不重复记录
      */
-    private void saveNotificationSettings(boolean enabled) {
+    private void saveNotificationSettings(boolean enabled, @Nullable OperationLog.Operation operation) {
         if (!isAdded()) return;
         android.content.Context application = requireContext().getApplicationContext();
         new Thread(() -> {
@@ -362,9 +391,13 @@ public class SettingsFragment extends Fragment {
                 UserSettings settings = userSettingsDao.getUserSettings();
                 if (settings != null) {
                     userSettingsDao.updateNotificationEnabled(settings.getId(), enabled);
+                    if (operation != null) operation.success();
+                } else if (operation != null) {
+                    operation.finish(Outcome.BLOCKED, OperationLog.details().put("reason", "NOT_FOUND"));
                 }
                 NotificationService.refresh(application);
             } catch (Exception e) {
+                if (operation != null) operation.fail(e);
                 Log.e(TAG, "Error saving notification settings", e);
             }
         }).start();
@@ -376,15 +409,30 @@ public class SettingsFragment extends Fragment {
      * @param minutes 提前通知的分钟数
      */
     private void saveNotificationTime(int minutes) {
+        saveNotificationTime(minutes, OperationLog.begin(Action.SETTING_CHANGE,
+                OperationLog.details().put("setting", "ADVANCE_TIME")));
+    }
+
+    /**
+     * 保存通知提前时间
+     *
+     * @param minutes    提前通知的分钟数
+     * @param operation  这次写入对应的日志操作；重复提交的同一次调整传 null，不重复记录
+     */
+    private void saveNotificationTime(int minutes, @Nullable OperationLog.Operation operation) {
         android.content.Context application = requireContext().getApplicationContext();
         new Thread(() -> {
             try {
                 UserSettings settings = userSettingsDao.getUserSettings();
                 if (settings != null) {
                     userSettingsDao.updateNotificationAdvanceTime(settings.getId(), minutes);
+                    if (operation != null) operation.success();
                     NotificationService.refresh(application);
+                } else if (operation != null) {
+                    operation.finish(Outcome.BLOCKED, OperationLog.details().put("reason", "NOT_FOUND"));
                 }
             } catch (Exception e) {
+                if (operation != null) operation.fail(e);
                 Log.e(TAG, "Error saving notification time", e);
             }
         }).start();
@@ -395,6 +443,8 @@ public class SettingsFragment extends Fragment {
                 && androidx.core.content.ContextCompat.checkSelfPermission(requireContext(),
                         android.Manifest.permission.POST_NOTIFICATIONS)
                         != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            OperationLog.record(Action.PERMISSION_REQUEST, Outcome.STARTED, OperationLog.details()
+                    .put("permission", "NOTIFICATION").put("source", "SETTINGS"));
             notificationPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS);
         }
     }
@@ -419,17 +469,22 @@ public class SettingsFragment extends Fragment {
 
     /**
      * 保存系统闹钟同步设置
-     * 
-     * @param enabled 是否启用系统闹钟同步
+     *
+     * @param enabled    是否启用系统闹钟同步
+     * @param operation  这次写入对应的日志操作；回显传 null
      */
-    private void saveSyncSystemAlarmSettings(boolean enabled) {
+    private void saveSyncSystemAlarmSettings(boolean enabled, @Nullable OperationLog.Operation operation) {
         new Thread(() -> {
             try {
                 UserSettings settings = userSettingsDao.getUserSettings();
                 if (settings != null) {
                     userSettingsDao.updateSyncSystemAlarm(settings.getId(), enabled);
+                    if (operation != null) operation.success();
+                } else if (operation != null) {
+                    operation.finish(Outcome.BLOCKED, OperationLog.details().put("reason", "NOT_FOUND"));
                 }
             } catch (Exception e) {
+                if (operation != null) operation.fail(e);
                 Log.e(TAG, "Error saving sync system alarm settings", e);
             }
         }).start();

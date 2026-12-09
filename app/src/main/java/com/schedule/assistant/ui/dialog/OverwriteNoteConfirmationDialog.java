@@ -22,6 +22,12 @@ public final class OverwriteNoteConfirmationDialog {
 
     public static void show(Context context, @StringRes int title, CharSequence message,
             OnConfirmListener listener) {
+        show(context, title, message, listener, null);
+    }
+
+    /** onCancelled 在用户取消覆盖时回调，只用于记录日志；为 null 时不回调。 */
+    public static void show(Context context, @StringRes int title, CharSequence message,
+            OnConfirmListener listener, @Nullable Runnable onCancelled) {
         MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(context);
         DialogOverwriteNoteBinding binding =
                 DialogOverwriteNoteBinding.inflate(LayoutInflater.from(builder.getContext()));
@@ -39,7 +45,12 @@ public final class OverwriteNoteConfirmationDialog {
                     }
                     listener.onConfirm(replacementNote);
                 })
-                .setNegativeButton(R.string.cancel, null)
+                .setNegativeButton(R.string.cancel, (dialog, which) -> {
+                    if (onCancelled != null) onCancelled.run();
+                })
+                .setOnCancelListener(dialog -> {
+                    if (onCancelled != null) onCancelled.run();
+                })
                 .show();
     }
 }

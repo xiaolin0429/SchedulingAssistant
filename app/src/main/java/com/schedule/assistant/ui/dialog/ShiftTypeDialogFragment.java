@@ -1,6 +1,7 @@
 package com.schedule.assistant.ui.dialog;
 
 import android.app.TimePickerDialog;
+import android.content.DialogInterface;
 import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -14,6 +15,10 @@ import com.schedule.assistant.R;
 import com.schedule.assistant.data.entity.ShiftType;
 import com.schedule.assistant.data.entity.ShiftTypeEntity;
 import com.schedule.assistant.databinding.DialogShiftTypeBinding;
+import com.schedule.assistant.logging.OperationLog;
+import com.schedule.assistant.logging.OperationLog.Action;
+import com.schedule.assistant.logging.OperationLog.Details;
+import com.schedule.assistant.logging.OperationLog.Outcome;
 import com.schedule.assistant.viewmodel.ShiftTypeViewModel;
 import com.github.dhaval2404.colorpicker.ColorPickerDialog;
 import com.github.dhaval2404.colorpicker.model.ColorShape;
@@ -85,6 +90,24 @@ public class ShiftTypeDialogFragment extends BottomSheetDialogFragment {
     }
 
     @Override
+    public void onCancel(@NonNull DialogInterface dialog) {
+        // 仅确认前算取消；关闭界面不会撤销已提交的写入。
+        if (!submitted) OperationLog.record(logAction(), Outcome.CANCELLED, logReference());
+        super.onCancel(dialog);
+    }
+
+    /** 新增和编辑分别对应类型记录的创建与修改。 */
+    private Action logAction() {
+        return currentShiftType == null ? Action.TYPE_CREATE : Action.TYPE_EDIT;
+    }
+
+    /** 编辑已有类型时附匿名引用，不包含名称和时间。 */
+    private Details logReference() {
+        return currentShiftType == null ? OperationLog.details()
+                : OperationLog.details().ref("type", currentShiftType.getId());
+    }
+
+    @Override
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
         setupViews();
@@ -114,7 +137,10 @@ public class ShiftTypeDialogFragment extends BottomSheetDialogFragment {
         binding.colorPreview.setOnClickListener(v -> showColorPicker());
 
         // 取消按钮
-        binding.cancelButton.setOnClickListener(v -> dismiss());
+        binding.cancelButton.setOnClickListener(v -> {
+            if (!submitted) OperationLog.record(logAction(), Outcome.CANCELLED, logReference());
+            dismiss();
+        });
 
         // 确认按钮
         binding.confirmButton.setOnClickListener(v -> saveShiftType());
@@ -142,7 +168,10 @@ public class ShiftTypeDialogFragment extends BottomSheetDialogFragment {
                 ShiftTimeUpdateDialogFragment dialog = (ShiftTimeUpdateDialogFragment)
                         getChildFragmentManager().findFragmentByTag("update_time");
                 boolean restored = dialog != null;
-                if (dialog == null) dialog = new ShiftTimeUpdateDialogFragment();
+                if (dialog == null) {
+                    dialog = new ShiftTimeUpdateDialogFragment();
+                    dialog.setTypeId(shiftType.getId());
+                }
                 dialog.setOnShiftTimeUpdateListener(shouldUpdateExisting -> {
                     if (saving) return;
                     viewModel.clearUpdateConfirmDialog();
@@ -211,6 +240,8 @@ public class ShiftTypeDialogFragment extends BottomSheetDialogFragment {
         // 验证输入
         if (name.isEmpty()) {
             binding.nameLayout.setError(getString(R.string.error_empty_name));
+            OperationLog.record(logAction(), Outcome.BLOCKED,
+                    logReference().put("reason", "INVALID_INPUT"));
             return;
         }
 

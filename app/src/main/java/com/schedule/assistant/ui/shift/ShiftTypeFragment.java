@@ -18,6 +18,9 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.schedule.assistant.R;
 import com.schedule.assistant.data.entity.ShiftTypeEntity;
 import com.schedule.assistant.databinding.FragmentShiftTypeBinding;
+import com.schedule.assistant.logging.OperationLog;
+import com.schedule.assistant.logging.OperationLog.Action;
+import com.schedule.assistant.logging.OperationLog.Outcome;
 import com.schedule.assistant.ui.adapter.ShiftTypeAdapter;
 import com.schedule.assistant.ui.dialog.AutoScheduleDialogFragment;
 import com.schedule.assistant.ui.dialog.ShiftTypeDialogFragment;
@@ -153,13 +156,18 @@ public class ShiftTypeFragment extends Fragment implements ShiftTypeAdapter.OnSh
     @Override
     public void onShiftTypeEdit(ShiftTypeEntity shiftType) {
         if (busy || dragInProgress) return;
+        OperationLog.record(Action.TYPE_EDIT, Outcome.OPENED,
+                OperationLog.details().ref("type", shiftType.getId()));
         showShiftTypeDialog(shiftType);
     }
 
     @Override
     public void onShiftTypeDelete(ShiftTypeEntity shiftType) {
         if (busy || dragInProgress) return;
+        long typeId = shiftType.getId();
         if (shiftType.isDefault()) {
+            OperationLog.record(Action.TYPE_DELETE, Outcome.BLOCKED,
+                    OperationLog.details().ref("type", typeId).put("reason", "FORBIDDEN"));
             // 在底部显示Toast提示
             android.widget.Toast.makeText(
                     requireContext(),
@@ -168,11 +176,18 @@ public class ShiftTypeFragment extends Fragment implements ShiftTypeAdapter.OnSh
             return;
         }
 
+        OperationLog.record(Action.TYPE_DELETE, Outcome.OPENED,
+                OperationLog.details().ref("type", typeId));
         new MaterialAlertDialogBuilder(requireContext())
                 .setTitle(R.string.delete_shift_type)
                 .setMessage(R.string.confirm_delete_shift_type)
                 .setPositiveButton(R.string.confirm, (dialog, which) -> viewModel.delete(shiftType))
-                .setNegativeButton(R.string.cancel, null)
+                .setNegativeButton(R.string.cancel, (dialog, which) ->
+                        OperationLog.record(Action.TYPE_DELETE, Outcome.CANCELLED,
+                                OperationLog.details().ref("type", typeId)))
+                .setOnCancelListener(dialog ->
+                        OperationLog.record(Action.TYPE_DELETE, Outcome.CANCELLED,
+                                OperationLog.details().ref("type", typeId)))
                 .show();
     }
 
@@ -183,10 +198,12 @@ public class ShiftTypeFragment extends Fragment implements ShiftTypeAdapter.OnSh
     }
 
     private void showAddShiftTypeDialog() {
+        OperationLog.record(Action.TYPE_CREATE, Outcome.OPENED, OperationLog.details());
         showShiftTypeDialog(null);
     }
 
     private void showAutoScheduleDialog() {
+        OperationLog.record(Action.RULE_PREVIEW, Outcome.OPENED, OperationLog.details());
         AutoScheduleDialogFragment dialog = new AutoScheduleDialogFragment();
         dialog.show(getChildFragmentManager(), "auto_schedule");
     }

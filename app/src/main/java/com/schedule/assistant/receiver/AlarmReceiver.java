@@ -1,13 +1,17 @@
 package com.schedule.assistant.receiver;
 
+import android.Manifest;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.net.Uri;
+import android.os.Build;
 import android.util.Log;
+import androidx.core.app.ActivityCompat;
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.NotificationManagerCompat;
 import com.schedule.assistant.R;
@@ -15,6 +19,9 @@ import com.schedule.assistant.MainActivity;
 import com.schedule.assistant.data.AppDatabase;
 import com.schedule.assistant.data.dao.AlarmDao;
 import com.schedule.assistant.data.entity.AlarmEntity;
+import com.schedule.assistant.logging.OperationLog;
+import com.schedule.assistant.logging.OperationLog.Action;
+import com.schedule.assistant.logging.OperationLog.Outcome;
 import com.schedule.assistant.service.AlarmScheduler;
 
 /**
@@ -37,6 +44,10 @@ public class AlarmReceiver extends BroadcastReceiver {
             return;
         }
         String action = intent.getAction();
+        if (Intent.ACTION_TIME_CHANGED.equals(action) || Intent.ACTION_TIMEZONE_CHANGED.equals(action)) {
+            // 系统时间或时区变化后，日志的保留期限按新的当前时间计算。
+            OperationLog.maintain(context);
+        }
         boolean restore = Intent.ACTION_BOOT_COMPLETED.equals(action)
                 || Intent.ACTION_USER_UNLOCKED.equals(action)
                 || Intent.ACTION_MY_PACKAGE_REPLACED.equals(action)
@@ -79,6 +90,19 @@ public class AlarmReceiver extends BroadcastReceiver {
     }
 
     private void handleAlarmTrigger(Context context, long alarmId, long triggeredTime) {
+        OperationLog.Operation op = OperationLog.beginSystem(Action.ALARM_TRIGGER,
+                OperationLog.details().ref("alarm", alarmId));
+        try {
+            handleAlarmTrigger(context, alarmId, triggeredTime, op);
+        } catch (RuntimeException e) {
+            op.fail(e);
+            throw e;
+        }
+    }
+
+    /** 触发的处理结果写入 trigger：过时、已删除或已关闭的触发记为跳过。 */
+    private void handleAlarmTrigger(Context context, long alarmId, long triggeredTime,
+            OperationLog.Operation trigger) {
         AlarmDao dao = AppDatabase.getDatabase(context).alarmDao();
         for (AlarmEntity alarm : dao.getEnabledAlarmsSync()) {
             if (alarm.getId() != alarmId || !alarm.isEnabled()) {
@@ -86,19 +110,26 @@ public class AlarmReceiver extends BroadcastReceiver {
             }
             if (alarm.getTimeInMillis() > System.currentTimeMillis()
                     || (triggeredTime >= 0 && triggeredTime != alarm.getTimeInMillis())) {
+                // 过时的触发不响铃，也不改动闹钟。
+                trigger.finish(Outcome.SKIPPED);
                 return;
             }
             try {
-                new AlarmScheduler(context).rescheduleAfterTrigger(alarm);
+                new AlarmScheduler(context).rescheduleAfterTrigger(alarm, trigger);
             } catch (SecurityException e) {
                 Log.e(TAG, "续排闹钟失败：缺少精确闹钟权限", e);
             }
             showAlarmNotification(context, alarmId, alarm.getName());
             return;
         }
+        trigger.finish(Outcome.SKIPPED);
     }
 
     private void showAlarmNotification(Context context, long alarmId, String alarmName) {
+        OperationLog.Operation op = OperationLog.beginSystem(Action.ALARM_NOTIFICATION,
+                OperationLog.details().ref("alarm", alarmId).put("phase", "NOTIFY"));
+        // 已存在的渠道不会被重新创建的操作修改，先读取用户是否停用了闹钟渠道。
+        boolean channelDisabled = alarmChannelDisabled(context);
         // 确保通知渠道已创建
         createNotificationChannel(context);
 
@@ -134,7 +165,24 @@ public class AlarmReceiver extends BroadcastReceiver {
             notificationManager.notify("alarm:" + alarmId, (int) alarmId, builder.build());
         } catch (SecurityException e) {
             Log.e(TAG, "显示闹钟通知失败：缺少通知权限", e);
+            op.finish(Outcome.BLOCKED, OperationLog.details().put("reason", "PERMISSION_DENIED"));
+            return;
         }
+        // 通知被系统关闭或渠道被停用时通知不会显示，系统也不会抛出异常。
+        if (channelDisabled || !notificationManager.areNotificationsEnabled()
+                || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                        && ActivityCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS)
+                                != PackageManager.PERMISSION_GRANTED)) {
+            op.finish(Outcome.BLOCKED, OperationLog.details().put("reason", "PERMISSION_DENIED"));
+        } else {
+            op.success();
+        }
+    }
+
+    private static boolean alarmChannelDisabled(Context context) {
+        NotificationManager manager = context.getSystemService(NotificationManager.class);
+        NotificationChannel channel = manager == null ? null : manager.getNotificationChannel(CHANNEL_ID);
+        return channel != null && channel.getImportance() == NotificationManager.IMPORTANCE_NONE;
     }
 
     private void createNotificationChannel(Context context) {

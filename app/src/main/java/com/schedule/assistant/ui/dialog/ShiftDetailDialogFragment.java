@@ -2,6 +2,7 @@ package com.schedule.assistant.ui.dialog;
 
 import android.app.DatePickerDialog;
 import android.app.TimePickerDialog;
+import android.content.DialogInterface;
 import android.os.Bundle;
 import android.text.TextUtils;
 import android.view.LayoutInflater;
@@ -21,6 +22,9 @@ import com.schedule.assistant.data.entity.Shift;
 import com.schedule.assistant.data.entity.ShiftType;
 import com.schedule.assistant.data.entity.ShiftTemplate;
 import com.schedule.assistant.databinding.DialogShiftDetailBinding;
+import com.schedule.assistant.logging.OperationLog;
+import com.schedule.assistant.logging.OperationLog.Action;
+import com.schedule.assistant.logging.OperationLog.Outcome;
 import com.schedule.assistant.viewmodel.ShiftViewModel;
 
 import java.time.LocalDate;
@@ -163,6 +167,18 @@ public class ShiftDetailDialogFragment extends BottomSheetDialogFragment {
         binding.noteLayout.setErrorIconDrawable(null);
     }
 
+    @Override
+    public void onCancel(@NonNull DialogInterface dialog) {
+        // 返回键、下滑和点击外部都是用户取消；保存后关闭不会走到这里。
+        OperationLog.record(logAction(), Outcome.CANCELLED, OperationLog.details());
+        super.onCancel(dialog);
+    }
+
+    /** 新建与修改分别对应排班记录的保存与更新。 */
+    private Action logAction() {
+        return currentShift == null ? Action.SHIFT_SAVE : Action.SHIFT_UPDATE;
+    }
+
     private void setupListeners() {
         // 日期选择
         binding.dateEditText.setOnClickListener(v -> showDatePicker());
@@ -172,7 +188,10 @@ public class ShiftDetailDialogFragment extends BottomSheetDialogFragment {
         binding.endTimeEditText.setOnClickListener(v -> showTimePicker(false));
 
         // 取消按钮
-        binding.cancelButton.setOnClickListener(v -> dismiss());
+        binding.cancelButton.setOnClickListener(v -> {
+            OperationLog.record(logAction(), Outcome.CANCELLED, OperationLog.details());
+            dismiss();
+        });
 
         // 确认按钮
         binding.confirmButton.setOnClickListener(v -> saveShift());
@@ -228,6 +247,8 @@ public class ShiftDetailDialogFragment extends BottomSheetDialogFragment {
         String note = binding.noteEditText.getText().toString();
 
         if (!validateInputs()) {
+            OperationLog.record(logAction(), Outcome.BLOCKED,
+                    OperationLog.details().put("reason", "INVALID_INPUT"));
             return;
         }
 
@@ -269,6 +290,8 @@ public class ShiftDetailDialogFragment extends BottomSheetDialogFragment {
 
             if (selectedType == null) {
                 binding.shiftTypeLayout.setError(getString(R.string.error_type_required));
+                OperationLog.record(logAction(), Outcome.BLOCKED,
+                        OperationLog.details().put("reason", "INVALID_INPUT"));
                 return;
             }
 

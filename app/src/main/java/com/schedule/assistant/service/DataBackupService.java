@@ -21,6 +21,9 @@ import com.schedule.assistant.data.entity.ShiftType;
 import com.schedule.assistant.data.entity.ShiftTypeEntity;
 import com.schedule.assistant.data.repository.ScheduleRulePreferences;
 import com.schedule.assistant.data.repository.ScheduleRuleStore;
+import com.schedule.assistant.logging.OperationLog;
+import com.schedule.assistant.logging.OperationLog.Action;
+import com.schedule.assistant.logging.OperationLog.Outcome;
 import com.schedule.assistant.model.BackupData;
 
 import java.io.File;
@@ -115,6 +118,7 @@ public class DataBackupService {
      * @return 备份文件的路径，如果备份失败则返回null
      */
 public String backupData() {
+        OperationLog.Operation operation = OperationLog.begin(Action.BACKUP_CREATE);
         try {
             BackupData backupData = database.runInTransaction(() -> {
                 BackupData snapshot = new BackupData();
@@ -132,26 +136,43 @@ public String backupData() {
             // 验证备份数据
             if (!isBackupDataValid(backupData)) {
                 Log.e(TAG, "Failed to create valid backup data");
+                operation.finish(Outcome.BLOCKED, OperationLog.details().put("reason", "INVALID_INPUT"));
                 return null;
             }
 
             // 创建备份文件
             String backupFilePath = createBackupFile(backupData);
+            // 备份文件写完并关闭后才算成功。
+            operation.success(OperationLog.details().put("item_count", backupData.getShifts().size()));
             Log.i(TAG, "Data backup successful: " + backupFilePath);
             return backupFilePath;
         } catch (Exception e) {
+            operation.fail(e);
             Log.e(TAG, "Failed to backup data", e);
             return null;
         }
     }
 
     /**
-     * 从备份文件恢复数据
+     * 从备份文件恢复数据；启动时的恢复提示使用此入口
      * 
      * @param backupFile 备份文件
      * @return 是否恢复成功
      */
     public boolean restoreData(File backupFile) {
+        return restoreData(backupFile, "STARTUP");
+    }
+
+    /**
+     * 从备份文件恢复数据
+     *
+     * @param backupFile 备份文件
+     * @param source      恢复的发起位置：STARTUP 启动提示，BACKUP 备份页面
+     * @return 是否恢复成功
+     */
+    public boolean restoreData(File backupFile, String source) {
+        OperationLog.Operation operation = OperationLog.begin(Action.BACKUP_RESTORE,
+                OperationLog.details().put("source", source));
         try {
             BackupData backupData;
             try (FileReader reader = new FileReader(backupFile)) {
@@ -160,6 +181,7 @@ public String backupData() {
 
             if (!isBackupDataValid(backupData)) {
                 Log.e(TAG, "Invalid backup data");
+                operation.finish(Outcome.BLOCKED, OperationLog.details().put("reason", "INVALID_INPUT"));
                 return false;
             }
             fillMissingSortOrders(backupData.getShiftTypes());
@@ -168,6 +190,7 @@ public String backupData() {
             if (!backupData.isCompatibleVersion(getAppVersion())) {
                 Log.e(TAG, "Incompatible backup version: " + backupData.getAppVersion() +
                         " (current: " + getAppVersion() + ")");
+                operation.finish(Outcome.BLOCKED, OperationLog.details().put("reason", "UNSUPPORTED"));
                 return false;
             }
 
@@ -214,8 +237,12 @@ public String backupData() {
             }
 
             Log.i(TAG, "Data restore completed successfully");
+            // 事务提交后才算恢复成功；恢复后原有匿名引用不再对应同一个对象。
+            operation.success(OperationLog.details().put("restored_count", backupData.getShifts().size()));
+            OperationLog.rotateReferences(context);
             return true;
         } catch (Exception e) {
+            operation.fail(e);
             Log.e(TAG, "Failed to restore data: " + e.getMessage(), e);
             return false;
         }
@@ -378,36 +405,52 @@ public String backupData() {
      * @return 是否成功清除所有备份文件
      */
     public boolean clearAllBackups() {
+        OperationLog.Operation operation = OperationLog.begin(Action.BACKUP_CLEAR);
         boolean success = true;
+        int deleted = 0;
 
-        // 清除公共目录的备份文件
-        File publicBackupDir = new File(Environment.getExternalStorageDirectory(), BACKUP_FOLDER);
-        if (publicBackupDir.exists()) {
-            File[] publicFiles = publicBackupDir.listFiles((dir, name) -> name.endsWith(BACKUP_FILE_EXTENSION));
-            if (publicFiles != null) {
-                for (File file : publicFiles) {
-                    if (!file.delete()) {
-                        Log.e(TAG, "Failed to delete backup file: " + file.getPath());
-                        success = false;
+        try {
+            // 清除公共目录的备份文件
+            File publicBackupDir = new File(Environment.getExternalStorageDirectory(), BACKUP_FOLDER);
+            if (publicBackupDir.exists()) {
+                File[] publicFiles = publicBackupDir.listFiles((dir, name) -> name.endsWith(BACKUP_FILE_EXTENSION));
+                if (publicFiles != null) {
+                    for (File file : publicFiles) {
+                        if (!file.delete()) {
+                            Log.e(TAG, "Failed to delete backup file: " + file.getPath());
+                            success = false;
+                        } else {
+                            deleted++;
+                        }
                     }
                 }
             }
-        }
 
-        // 清除私有目录的备份文件
-        File privateBackupDir = new File(context.getExternalFilesDir(null), BACKUP_FOLDER);
-        if (privateBackupDir.exists()) {
-            File[] privateFiles = privateBackupDir.listFiles((dir, name) -> name.endsWith(BACKUP_FILE_EXTENSION));
-            if (privateFiles != null) {
-                for (File file : privateFiles) {
-                    if (!file.delete()) {
-                        Log.e(TAG, "Failed to delete backup file: " + file.getPath());
-                        success = false;
+            // 清除私有目录的备份文件
+            File privateBackupDir = new File(context.getExternalFilesDir(null), BACKUP_FOLDER);
+            if (privateBackupDir.exists()) {
+                File[] privateFiles = privateBackupDir.listFiles((dir, name) -> name.endsWith(BACKUP_FILE_EXTENSION));
+                if (privateFiles != null) {
+                    for (File file : privateFiles) {
+                        if (!file.delete()) {
+                            Log.e(TAG, "Failed to delete backup file: " + file.getPath());
+                            success = false;
+                        } else {
+                            deleted++;
+                        }
                     }
                 }
             }
+        } catch (RuntimeException e) {
+            // 记录实际结果后按原样向外抛出。
+            operation.fail(e);
+            throw e;
         }
 
+        OperationLog.Details result = OperationLog.details().put("deleted_count", deleted);
+        // 有文件未能删除时整体按失败记录。
+        operation.finish(success ? Outcome.SUCCESS : Outcome.FAILED,
+                success ? result : result.put("reason", "IO"));
         return success;
     }
 }

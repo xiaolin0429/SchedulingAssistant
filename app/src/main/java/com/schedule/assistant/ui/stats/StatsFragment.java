@@ -40,6 +40,9 @@ import java.util.Map;
 import java.util.Objects;
 import androidx.core.util.Pair;
 import com.google.android.material.datepicker.MaterialDatePicker;
+import com.schedule.assistant.logging.OperationLog;
+import com.schedule.assistant.logging.OperationLog.Action;
+import com.schedule.assistant.logging.OperationLog.Outcome;
 import com.schedule.assistant.utils.LocaleHelper;
 import java.util.HashMap;
 
@@ -122,6 +125,9 @@ public class StatsFragment extends Fragment {
                 calendar.add(Calendar.MONTH, -1);
                 calendar.set(Calendar.DAY_OF_MONTH, 1);
                 viewModel.selectMonth(calendar.getTime());
+                // 只记录翻月方向，不记录具体月份。
+                OperationLog.record(Action.STATS_FILTER, Outcome.CHANGED,
+                        OperationLog.details().put("direction", "PREVIOUS"));
             }
         });
 
@@ -133,6 +139,8 @@ public class StatsFragment extends Fragment {
                 calendar.add(Calendar.MONTH, 1);
                 calendar.set(Calendar.DAY_OF_MONTH, 1);
                 viewModel.selectMonth(calendar.getTime());
+                OperationLog.record(Action.STATS_FILTER, Outcome.CHANGED,
+                        OperationLog.details().put("direction", "NEXT"));
             }
         });
 
@@ -147,12 +155,16 @@ public class StatsFragment extends Fragment {
             Calendar calendar = Calendar.getInstance();
             calendar.set(Calendar.DAY_OF_MONTH, 1);
             viewModel.selectMonth(calendar.getTime());
+            OperationLog.record(Action.STATS_FILTER, Outcome.CHANGED,
+                    OperationLog.details().put("mode", "MONTH"));
         });
 
         binding.clearRangeChip.setOnCloseIconClickListener(v -> {
             Calendar calendar = Calendar.getInstance();
             calendar.set(Calendar.DAY_OF_MONTH, 1);
             viewModel.selectMonth(calendar.getTime());
+            OperationLog.record(Action.STATS_FILTER, Outcome.CHANGED,
+                    OperationLog.details().put("mode", "MONTH"));
         });
     }
 
@@ -169,14 +181,21 @@ public class StatsFragment extends Fragment {
         popup.setOnMenuItemClickListener(item -> switch (item.getItemId()) {
             case 1 -> {
                 viewModel.selectQuickRange(StatsViewModel.QuickRange.CURRENT_MONTH);
+                OperationLog.record(Action.STATS_FILTER, Outcome.CHANGED,
+                        OperationLog.details().put("mode", "MONTH"));
                 yield true;
             }
             case 2 -> {
                 viewModel.selectQuickRange(StatsViewModel.QuickRange.LAST_MONTH);
+                OperationLog.record(Action.STATS_FILTER, Outcome.CHANGED,
+                        OperationLog.details().put("mode", "MONTH").put("direction", "PREVIOUS"));
                 yield true;
             }
             case 3 -> {
                 viewModel.selectQuickRange(StatsViewModel.QuickRange.LAST_THREE_MONTHS);
+                // 只记录范围覆盖的月数，不记录具体月份。
+                OperationLog.record(Action.STATS_FILTER, Outcome.CHANGED,
+                        OperationLog.details().put("mode", "MONTH").put("count", 3));
                 yield true;
             }
             default -> false;
@@ -198,7 +217,16 @@ public class StatsFragment extends Fragment {
             Date startDate = new Date(selection.first);
             Date endDate = new Date(selection.second);
             viewModel.selectDateRange(startDate, endDate);
+            if (!startDate.after(endDate)) {
+                OperationLog.record(Action.STATS_FILTER, Outcome.CHANGED,
+                        OperationLog.details().put("mode", "CUSTOM"));
+            }
         });
+        // 取消按钮与返回键分别回调，互不重复。
+        picker.addOnNegativeButtonClickListener(v ->
+                OperationLog.record(Action.STATS_FILTER, Outcome.CANCELLED, OperationLog.details()));
+        picker.addOnCancelListener(dialog ->
+                OperationLog.record(Action.STATS_FILTER, Outcome.CANCELLED, OperationLog.details()));
 
         picker.show(getChildFragmentManager(), "date_range_picker");
     }

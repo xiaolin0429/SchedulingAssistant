@@ -3,6 +3,10 @@ package com.schedule.assistant.service;
 import android.content.Context;
 import android.util.Log;
 
+import com.schedule.assistant.logging.OperationLog;
+import com.schedule.assistant.logging.OperationLog.Action;
+import com.schedule.assistant.logging.OperationLog.Outcome;
+
 import java.io.File;
 import java.text.DecimalFormat;
 
@@ -46,6 +50,8 @@ public class CacheService {
     }
 
     public static boolean clearCache(Context context) {
+        // 实际清理结果在这里产生；操作正文不在缓存目录中，不受清理影响。
+        OperationLog.Operation operation = OperationLog.begin(Action.CACHE_CLEAR);
         boolean success = true;
         try {
             // 清理内部缓存
@@ -69,8 +75,11 @@ public class CacheService {
             // 强制回收
             System.gc();
 
+            operation.finish(success ? Outcome.SUCCESS : Outcome.FAILED,
+                    success ? OperationLog.details() : OperationLog.details().put("reason", "IO"));
             return success;
         } catch (Exception e) {
+            operation.fail(e);
             Log.e(TAG, "Failed to clear cache", e);
             return false;
         }

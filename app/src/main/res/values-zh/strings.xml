@@ -337,17 +337,14 @@
     <string name="faq_shift_template_answer">在添加班次时，您可以选择已创建的班次模板快速填写信息。您也可以将当前编辑的班次保存为新的模板。</string>
 
     <string name="include_logs">包含日志以便更好地排查问题</string>
-    <string name="logs_helper_text">日志有助于我们更有效地识别和修复问题。日志可能包含敏感信息。</string>
-    <string name="logs_permission_required">需要权限以收集日志</string>
+    <string name="logs_helper_text">日志记录操作类型和结果，不包含备注或个人资料。仅在本地保留，最多7天，总占用不超过2 MiB，容量满时会提前清理旧记录。提交反馈时会重新生成附件。</string>
     <string name="logs_collection_failed">日志收集失败</string>
-    <string name="logs_collection_success">日志收集成功</string>
 
     <string name="send_feedback">发送反馈</string>
     <string name="no_email_app">未找到邮件应用</string>
 
     <string name="export_logs">导出日志</string>
     <string name="export_logs_title">导出日志文件</string>
-    <string name="logs_export_success">日志导出成功</string>
     <string name="logs_export_failed">日志导出失败</string>
 
     <!-- Clear Cache -->

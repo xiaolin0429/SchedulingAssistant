@@ -11,6 +11,7 @@ import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.RecyclerView;
 import com.schedule.assistant.R;
 import com.schedule.assistant.model.FaqItem;
+import com.schedule.assistant.logging.OperationLog;
 
 import java.util.List;
 
@@ -49,6 +50,10 @@ public class FaqAdapter extends RecyclerView.Adapter<FaqAdapter.FaqViewHolder> {
             // 切换展开状态
             boolean expanded = !item.isExpanded();
             item.setExpanded(expanded);
+            String[] topics = {"BACKUP_RESTORE", "THEME", "LANGUAGE", "NOTIFICATION", "RULES"};
+            if (position < topics.length) OperationLog.record(OperationLog.Action.FAQ_OPEN,
+                    OperationLog.Outcome.CHANGED, OperationLog.details()
+                            .put("faq", topics[position]).put("enabled", expanded));
 
             // 显示/隐藏答案文本
             holder.answerText.setVisibility(expanded ? View.VISIBLE : View.GONE);

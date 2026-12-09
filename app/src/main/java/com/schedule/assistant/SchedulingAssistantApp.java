@@ -26,6 +26,9 @@ import com.schedule.assistant.data.entity.UserSettings;
 import com.schedule.assistant.service.DataBackupService;
 import com.schedule.assistant.service.NotificationService;
 import com.schedule.assistant.util.DateFontScale;
+import com.schedule.assistant.logging.OperationLog;
+import com.schedule.assistant.logging.OperationLog.Action;
+import com.schedule.assistant.logging.OperationLog.Outcome;
 
 import java.io.File;
 import java.util.Locale;
@@ -42,6 +45,8 @@ public class SchedulingAssistantApp extends Application {
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private Activity currentActivity;
+    private int startedActivities;
+    private boolean changingConfiguration;
     private static final String PREF_NAME = "app_preferences";
     private static final String KEY_LAST_BACKUP_CHECK = "last_backup_check";
     private static final long BACKUP_CHECK_INTERVAL = 24 * 60 * 60 * 1000; // 24小时
@@ -49,6 +54,8 @@ public class SchedulingAssistantApp extends Application {
     @Override
     public void onCreate() {
         super.onCreate();
+        OperationLog.init(this);
+        OperationLog.recordSystem(Action.APP_START, Outcome.OPENED, OperationLog.details());
         AndroidThreeTen.init(this);
 
         reloadSettings();
@@ -67,11 +74,16 @@ public class SchedulingAssistantApp extends Application {
             @Override
             public void onActivityStarted(@NonNull Activity activity) {
                 currentActivity = activity;
+                if (startedActivities++ == 0 && !changingConfiguration) {
+                    OperationLog.recordSystem(Action.APP_FOREGROUND, Outcome.OPENED, OperationLog.details());
+                }
+                changingConfiguration = false;
             }
 
             @Override
             public void onActivityResumed(@NonNull Activity activity) {
                 currentActivity = activity;
+                OperationLog.maintain(SchedulingAssistantApp.this);
                 NotificationService.refresh(SchedulingAssistantApp.this);
             }
 
@@ -81,6 +93,11 @@ public class SchedulingAssistantApp extends Application {
 
             @Override
             public void onActivityStopped(@NonNull Activity activity) {
+                startedActivities = Math.max(0, startedActivities - 1);
+                changingConfiguration = activity.isChangingConfigurations();
+                if (startedActivities == 0 && !changingConfiguration) {
+                    OperationLog.recordSystem(Action.APP_BACKGROUND, Outcome.CHANGED, OperationLog.details());
+                }
             }
 
             @Override
@@ -128,7 +145,7 @@ public class SchedulingAssistantApp extends Application {
     }
 
     public void reloadSettings() {
-        loadSettings(null);
+        loadSettings(null, null);
     }
 
     public void updateDateFontSize(int size) {
@@ -138,18 +155,26 @@ public class SchedulingAssistantApp extends Application {
         } else {
             dateFontSize.postValue(clamped);
         }
-        loadSettings((dao, id) -> dao.updateDateFontSize(id, clamped));
+        loadSettings((dao, id) -> dao.updateDateFontSize(id, clamped),
+                OperationLog.details().put("setting", "DATE_FONT").put("mode",
+                        new String[] {"SMALL", "STANDARD", "LARGE", "EXTRA_LARGE"}[clamped]));
     }
 
     public void updateThemeMode(int themeMode) {
-        loadSettings((dao, id) -> dao.updateThemeMode(id, themeMode));
+        loadSettings((dao, id) -> dao.updateThemeMode(id, themeMode),
+                OperationLog.details().put("setting", "THEME").put("mode",
+                        themeMode == 1 ? "LIGHT" : themeMode == 2 ? "DARK" : "SYSTEM"));
     }
 
     public void updateLanguageMode(int languageMode) {
-        loadSettings((dao, id) -> dao.updateLanguageMode(id, languageMode));
+        loadSettings((dao, id) -> dao.updateLanguageMode(id, languageMode),
+                OperationLog.details().put("setting", "LANGUAGE").put("language",
+                        languageMode == 1 ? "ZH" : languageMode == 2 ? "EN" : "SYSTEM"));
     }
 
-    private void loadSettings(@Nullable ObjIntConsumer<UserSettingsDao> update) {
+    private void loadSettings(@Nullable ObjIntConsumer<UserSettingsDao> update,
+            @Nullable OperationLog.Details details) {
+        OperationLog.Operation operation = update == null ? null : OperationLog.begin(Action.SETTING_CHANGE, details);
         executor.execute(() -> {
             try {
                 UserSettingsDao dao = AppDatabase.getDatabase(this).userSettingsDao();
@@ -160,12 +185,14 @@ public class SchedulingAssistantApp extends Application {
                 }
                 if (update != null) {
                     update.accept(dao, settings.getId());
+                    operation.success();
                     settings = dao.getUserSettings();
                 }
                 UserSettings savedSettings = settings;
                 mainHandler.post(() -> applySettings(savedSettings));
             } catch (Exception e) {
-                Log.e(TAG, "Could not load or update settings", e);
+                if (operation != null) operation.fail(e);
+                Log.e(TAG, "Could not load or update settings");
             }
         });
     }

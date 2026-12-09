@@ -6,6 +6,7 @@ import androidx.lifecycle.LiveData;
 import androidx.annotation.NonNull;
 import com.schedule.assistant.data.entity.AlarmEntity;
 import com.schedule.assistant.data.repository.AlarmRepository;
+import com.schedule.assistant.logging.OperationLog.Action;
 import java.util.List;
 import java.util.Calendar;
 import com.schedule.assistant.service.AlarmScheduler;
@@ -81,7 +82,7 @@ public class AlarmViewModel extends AndroidViewModel {
             alarm.setId(alarmId);
             // 只有在启用状态时才创建系统闹钟
             if (enabled) {
-                alarmScheduler.handleAlarmStateChange(alarm, true);
+                alarmScheduler.handleAlarmStateChange(alarm, true, Action.ALARM_CREATE);
             }
         }
     }
@@ -91,7 +92,7 @@ public class AlarmViewModel extends AndroidViewModel {
      */
     public void deleteAlarm(AlarmEntity alarm) {
         repository.delete(alarm);
-        alarmScheduler.cancelAlarm(alarm);
+        alarmScheduler.cancelAlarm(alarm, Action.ALARM_DELETE);
     }
 
     /**
@@ -122,11 +123,11 @@ public class AlarmViewModel extends AndroidViewModel {
                     android.util.Log.d(TAG, "请求权限并启用系统闹钟");
                     alarmScheduler.requestPermissions(activity, () -> {
                         android.util.Log.d(TAG, "权限请求完成，开始设置系统闹钟");
-                        alarmScheduler.handleAlarmStateChange(alarm, true);
+                        alarmScheduler.handleAlarmStateChange(alarm, true, Action.ALARM_TOGGLE);
                     });
                 } else {
                     android.util.Log.d(TAG, "直接禁用系统闹钟");
-                    alarmScheduler.handleAlarmStateChange(alarm, false);
+                    alarmScheduler.handleAlarmStateChange(alarm, false, Action.ALARM_TOGGLE);
                 }
             } else {
                 android.util.Log.w(TAG, "未找到闹钟: " + id);
@@ -148,7 +149,7 @@ public class AlarmViewModel extends AndroidViewModel {
         if (alarms != null) {
             for (AlarmEntity alarm : alarms) {
                 alarm.setEnabled(false);
-                alarmScheduler.handleAlarmStateChange(alarm, false);
+                alarmScheduler.handleAlarmStateChange(alarm, false, Action.ALARM_DISABLE_ALL);
             }
         }
     }
@@ -165,7 +166,8 @@ public class AlarmViewModel extends AndroidViewModel {
                         && (!alarm.isRepeat() || (alarm.getRepeatDays() & 0x7f) == 0)
                         && alarm.getTimeInMillis() <= currentTime) {
                     alarm.setEnabled(false);
-                    repository.updateEnabled(alarm.getId(), false);
+                    // 打开列表触发的清理属于系统处理，不记成用户开关。
+                    repository.updateEnabled(alarm.getId(), false, Action.ALARM_RESTORE);
                     alarmScheduler.scheduleAlarm(alarm);
                 }
             }
@@ -176,7 +178,14 @@ public class AlarmViewModel extends AndroidViewModel {
      * 请求闹钟相关权限
      */
     public void requestAlarmPermissions(FragmentActivity activity, Runnable onGranted) {
-        alarmScheduler.requestPermissions(activity, onGranted);
+        requestAlarmPermissions(activity, onGranted, null);
+    }
+
+    /**
+     * @param onCancelled 权限流程被取消时回调，只用于记录日志；为 null 时不回调
+     */
+    public void requestAlarmPermissions(FragmentActivity activity, Runnable onGranted, Runnable onCancelled) {
+        alarmScheduler.requestPermissions(activity, onGranted, onCancelled);
     }
 
     /**
@@ -184,6 +193,13 @@ public class AlarmViewModel extends AndroidViewModel {
      * 同时更新应用内闹钟和系统闹钟
      */
     public void updateAlarm(FragmentActivity activity, AlarmEntity alarm) {
+        updateAlarm(activity, alarm, null);
+    }
+
+    /**
+     * @param onCancelled 权限流程被取消时回调，只用于记录日志；为 null 时不回调
+     */
+    public void updateAlarm(FragmentActivity activity, AlarmEntity alarm, Runnable onCancelled) {
         alarmScheduler.requestPermissions(activity, () -> {
             alarm.setUpdateTime(System.currentTimeMillis());
             repository.update(alarm);
@@ -191,9 +207,9 @@ public class AlarmViewModel extends AndroidViewModel {
                 android.util.Log.w(TAG, "已启用的闹钟不允许编辑: " + alarm.getId());
                 return;
             }
-            alarmScheduler.scheduleAlarm(alarm); // 重新调度系统闹钟
+            alarmScheduler.scheduleAlarm(alarm, Action.ALARM_EDIT); // 重新调度系统闹钟
             alarmUpdated.postValue(true); // 通知UI数据已更新
-        });
+        }, onCancelled);
     }
 
     public LiveData<Boolean> getAlarmUpdated() {
