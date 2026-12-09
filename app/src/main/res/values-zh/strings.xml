@@ -269,9 +269,9 @@
 
     <!-- Version History -->
     <string name="version_history">更新历史</string>
+    <string name="version_history_v142">1. 支持本地操作日志，可导出或随反馈附带\n2. 修复了已知 bug</string>
     <string name="version_history_v141">1. 支持班前提醒，可设置提前通知时间\n2. 点击闹钟通知可定位到对应闹钟\n3. 完善开源许可信息\n4. 修复了已知 bug</string>
     <string name="version_history_v140">1. 新增日历批量排班\n2. 支持长按调整班次展示顺序\n3. 优化首页显示与排班统计\n4. 修复了已知 bug</string>
-    <string name="version_history_v131">1. 优化自动排班规则与日期选择体验\n2. 支持在设置中调整日期字号\n3. 修复了已知 bug</string>
     <string name="version_history_format">版本 %1$s (%2$s)\n%3$s\n\n</string>
 
     <!-- Data Backup -->

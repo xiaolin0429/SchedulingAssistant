@@ -270,9 +270,9 @@
 
     <!-- Version History -->
     <string name="version_history">Version History</string>
+    <string name="version_history_v142">1. Added local operation logs, with export and feedback attachments.\n2. Fixed known bugs.</string>
     <string name="version_history_v141">1. Added schedule reminders with a configurable advance time.\n2. Tap an alarm notification to open that alarm.\n3. Added complete open source license texts.\n4. Fixed known bugs.</string>
     <string name="version_history_v140">1. Added batch scheduling on the calendar.\n2. Reorder shift types by dragging.\n3. Improved the home screen and schedule counts.\n4. Fixed known bugs.</string>
-    <string name="version_history_v131">1. Improved auto-schedule rules and date picking.\n2. Date font size is adjustable in Settings.\n3. Fixed known bugs.</string>
     <string name="version_history_format">Version %1$s (%2$s)\n%3$s\n\n</string>
 
     <!-- Alarm Settings -->
