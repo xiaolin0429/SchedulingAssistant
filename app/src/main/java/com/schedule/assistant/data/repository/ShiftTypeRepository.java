@@ -4,10 +4,13 @@ import android.app.Application;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
+import androidx.annotation.Nullable;
 import androidx.lifecycle.LiveData;
 import com.schedule.assistant.data.AppDatabase;
 import com.schedule.assistant.data.dao.ShiftTypeDao;
 import com.schedule.assistant.data.entity.ShiftTypeEntity;
+import com.schedule.assistant.logging.OperationLog;
+import com.schedule.assistant.logging.OperationLog.Action;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Executor;
@@ -36,7 +39,9 @@ public class ShiftTypeRepository {
     }
 
     public void insert(ShiftTypeEntity shiftType, ShiftRepository.RepositoryCallback callback) {
-        write(() -> shiftTypeDao.insert(shiftType), callback);
+        OperationLog.Operation operation = OperationLog.begin(Action.TYPE_CREATE);
+        write(() -> operation.success(OperationLog.details()
+                .ref("type", shiftTypeDao.insert(shiftType))), operation, callback);
     }
 
     public void update(ShiftTypeEntity shiftType) {
@@ -44,7 +49,12 @@ public class ShiftTypeRepository {
     }
 
     public void update(ShiftTypeEntity shiftType, ShiftRepository.RepositoryCallback callback) {
-        write(() -> shiftTypeDao.update(shiftType), callback);
+        OperationLog.Operation operation = OperationLog.begin(Action.TYPE_EDIT,
+                OperationLog.details().ref("type", shiftType == null ? null : shiftType.getId()));
+        write(() -> {
+            shiftTypeDao.update(shiftType);
+            operation.success();
+        }, operation, callback);
     }
 
     public void delete(ShiftTypeEntity shiftType) {
@@ -52,26 +62,40 @@ public class ShiftTypeRepository {
     }
 
     public void delete(ShiftTypeEntity shiftType, ShiftRepository.RepositoryCallback callback) {
-        write(() -> shiftTypeDao.delete(shiftType), callback);
+        OperationLog.Operation operation = OperationLog.begin(Action.TYPE_DELETE,
+                OperationLog.details().ref("type", shiftType == null ? null : shiftType.getId()));
+        write(() -> {
+            shiftTypeDao.delete(shiftType);
+            operation.success();
+        }, operation, callback);
     }
 
     public void saveOrder(List<Long> ids, ShiftRepository.RepositoryCallback callback) {
         List<Long> snapshot = new ArrayList<>(ids);
-        write(() -> shiftTypeDao.saveOrder(snapshot), callback);
+        OperationLog.Operation operation = OperationLog.begin(Action.TYPE_REORDER,
+                OperationLog.details().put("count", snapshot.size()));
+        write(() -> {
+            shiftTypeDao.saveOrder(snapshot);
+            operation.success();
+        }, operation, callback);
     }
 
-    private void write(Runnable action, ShiftRepository.RepositoryCallback callback) {
+    /** 成功结果由写入动作在 DAO 返回后立即记录；这里只补提交或执行失败的终态。 */
+    private void write(Runnable action, OperationLog.Operation operation,
+            ShiftRepository.RepositoryCallback callback) {
         try {
             executorService.execute(() -> {
                 try {
                     action.run();
                 } catch (Exception error) {
+                    operation.fail(error);
                     reportError(callback, error);
                     return;
                 }
                 if (callback != null) mainExecutor.execute(callback::onSuccess);
             });
         } catch (Exception error) {
+            operation.fail(error);
             reportError(callback, error);
         }
     }

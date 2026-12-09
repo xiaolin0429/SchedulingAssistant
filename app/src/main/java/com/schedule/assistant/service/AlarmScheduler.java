@@ -18,6 +18,9 @@ import com.schedule.assistant.data.AppDatabase;
 import com.schedule.assistant.data.dao.AlarmDao;
 import com.schedule.assistant.data.entity.AlarmEntity;
 import com.schedule.assistant.data.entity.UserSettings;
+import com.schedule.assistant.logging.OperationLog;
+import com.schedule.assistant.logging.OperationLog.Action;
+import com.schedule.assistant.logging.OperationLog.Outcome;
 import com.schedule.assistant.receiver.AlarmReceiver;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -64,44 +67,66 @@ public class AlarmScheduler {
      * 只设置应用内闹钟，不涉及系统闹钟
      */
     public void scheduleAlarm(AlarmEntity alarm) {
-        if (!hasExactAlarmPermission()) {
-            return;
-        }
+        scheduleAlarm(alarm, null);
+    }
 
-        // 只设置应用内闹钟
-        scheduleAppAlarm(alarm);
+    /**
+     * 调度闹钟，并把系统注册或取消的结果记为对应的闹钟动作。
+     *
+     * @param action 记录结果时使用的动作；为 null 时不记录
+     * @return 是否完成了系统注册或取消，缺少精确闹钟权限时为 false
+     */
+    public boolean scheduleAlarm(AlarmEntity alarm, Action action) {
+        return applySystemRegistration(action, alarm, true, () -> scheduleAppAlarm(alarm));
     }
 
     /** Restore in-app alarms on a background thread after Android finishes booting. */
     public void restoreAlarmsAfterBoot() {
+        OperationLog.Operation op = OperationLog.beginSystem(Action.ALARM_RESTORE, OperationLog.details());
         if (!hasExactAlarmPermission()) {
             android.util.Log.w(TAG, "没有精确闹钟权限，跳过开机恢复");
+            op.finish(Outcome.BLOCKED, OperationLog.details().put("reason", "PERMISSION_DENIED"));
             return;
         }
 
         AlarmDao dao = AppDatabase.getDatabase(context).alarmDao();
         ZoneId zone = ZoneId.systemDefault();
-        for (AlarmEntity alarm : dao.getEnabledAlarmsSync()) {
-            long now = System.currentTimeMillis();
-            long savedTime = alarm.getTimeInMillis();
-            long nextTime = nextTriggerAfterBoot(alarm, now, zone);
-            if (nextTime <= now) {
-                // A missed one-shot must not ring as soon as the user unlocks the phone.
-                dao.updateEnabled(alarm.getId(), false);
-                continue;
-            }
-
-            alarm.setTimeInMillis(nextTime);
-            try {
-                // The same PendingIntent per alarm replaces a previous registration, without syncing
-                // a second copy to the system Clock app.
-                scheduleAppAlarm(alarm);
-                if (nextTime != savedTime) {
-                    dao.updateScheduledTime(alarm.getId(), nextTime);
+        int restored = 0;
+        int missed = 0;
+        int denied = 0;
+        try {
+            for (AlarmEntity alarm : dao.getEnabledAlarmsSync()) {
+                long now = System.currentTimeMillis();
+                long savedTime = alarm.getTimeInMillis();
+                long nextTime = nextTriggerAfterBoot(alarm, now, zone);
+                if (nextTime <= now) {
+                    // A missed one-shot must not ring as soon as the user unlocks the phone.
+                    dao.updateEnabled(alarm.getId(), false);
+                    missed++;
+                    continue;
                 }
-            } catch (SecurityException e) {
-                android.util.Log.w(TAG, "无法恢复闹钟 " + alarm.getId(), e);
+
+                alarm.setTimeInMillis(nextTime);
+                try {
+                    // The same PendingIntent per alarm replaces a previous registration, without syncing
+                    // a second copy to the system Clock app.
+                    scheduleAppAlarm(alarm);
+                    restored++;
+                    if (nextTime != savedTime) {
+                        dao.updateScheduledTime(alarm.getId(), nextTime);
+                    }
+                } catch (SecurityException e) {
+                    denied++;
+                    android.util.Log.w(TAG, "无法恢复闹钟 " + alarm.getId(), e);
+                }
             }
+            OperationLog.Details result = OperationLog.details()
+                    .put("count", restored).put("skipped_count", missed);
+            if (denied > 0) op.finish(Outcome.FAILED, result.put("reason", "PERMISSION_DENIED"));
+            else op.success(result);
+        } catch (RuntimeException e) {
+            op.fail(e);
+            throw e;
         }
     }
 
@@ -132,19 +157,37 @@ public class AlarmScheduler {
     }
 
     public void rescheduleAfterTrigger(AlarmEntity alarm) {
+        rescheduleAfterTrigger(alarm, null);
+    }
+
+    /**
+     * @param trigger 触发这次续排的操作，续排或单次停用的结果写入该操作；为 null 时不记录
+     */
+    public void rescheduleAfterTrigger(AlarmEntity alarm, OperationLog.Operation trigger) {
         AlarmDao dao = AppDatabase.getDatabase(context).alarmDao();
         long now = System.currentTimeMillis();
         long nextTime = nextTriggerAfterBoot(alarm,
                 Math.max(now, alarm.getTimeInMillis()), ZoneId.systemDefault());
-        if (alarm.isRepeat() && (alarm.getRepeatDays() & 0x7f) != 0 && nextTime > now) {
-            alarm.setTimeInMillis(nextTime);
-            dao.updateScheduledTime(alarm.getId(), nextTime);
-            scheduleAlarm(alarm);
-        } else {
-            alarm.setEnabled(false);
-            dao.updateEnabled(alarm.getId(), false);
-            cancelAppAlarm(alarm);
+        boolean rescheduled = false;
+        try {
+            if (alarm.isRepeat() && (alarm.getRepeatDays() & 0x7f) != 0 && nextTime > now) {
+                alarm.setTimeInMillis(nextTime);
+                dao.updateScheduledTime(alarm.getId(), nextTime);
+                rescheduled = scheduleAlarm(alarm, null);
+            } else {
+                alarm.setEnabled(false);
+                dao.updateEnabled(alarm.getId(), false);
+                cancelAppAlarm(alarm);
+                rescheduled = true;
+            }
+        } catch (RuntimeException e) {
+            if (trigger != null) trigger.fail(e);
+            throw e;
         }
+        if (trigger == null) return;
+        trigger.finish(rescheduled ? Outcome.SUCCESS : Outcome.BLOCKED,
+                rescheduled ? OperationLog.details()
+                        : OperationLog.details().put("reason", "PERMISSION_DENIED"));
     }
 
     /**
@@ -154,12 +197,19 @@ public class AlarmScheduler {
      * @param enabled 是否启用
      */
     public void handleAlarmStateChange(AlarmEntity alarm, boolean enabled) {
+        handleAlarmStateChange(alarm, enabled, null);
+    }
+
+    /**
+     * @param action 记录系统注册或取消结果时使用的动作；为 null 时不记录
+     */
+    public void handleAlarmStateChange(AlarmEntity alarm, boolean enabled, Action action) {
         android.util.Log.d(TAG, "handleAlarmStateChange: alarmId=" + alarm.getId()
                 + ", enabled=" + enabled
                 + ", currentEnabled=" + alarm.isEnabled());
 
         // 1. 更新应用内闹钟状态
-        scheduleAppAlarm(alarm);
+        applySystemRegistration(action, alarm, false, () -> scheduleAppAlarm(alarm));
 
         // 2. 根据启用状态和系统闹钟同步设置处理系统闹钟
         if (enabled) {
@@ -363,8 +413,15 @@ public class AlarmScheduler {
      * 同时取消应用内闹钟和系统闹钟
      */
     public void cancelAlarm(AlarmEntity alarm) {
+        cancelAlarm(alarm, null);
+    }
+
+    /**
+     * @param action 记录系统取消结果时使用的动作；为 null 时不记录
+     */
+    public void cancelAlarm(AlarmEntity alarm, Action action) {
         // 取消应用内闹钟
-        cancelAppAlarm(alarm);
+        applySystemRegistration(action, alarm, false, () -> cancelAppAlarm(alarm));
 
         // 在后台线程中获取用户设置
         new Thread(() -> {
@@ -381,6 +438,34 @@ public class AlarmScheduler {
     }
 
     /**
+     * 执行一次系统注册或取消，结果单独记为系统事件（phase=SCHEDULE），不并入数据库操作的结果。
+     *
+     * @param action                 记录结果时使用的动作；为 null 时不记录
+     * @param requireExactPermission 为 true 时先检查精确闹钟权限，缺少权限则不执行
+     * @return 是否完成了注册或取消
+     */
+    private boolean applySystemRegistration(Action action, AlarmEntity alarm, boolean requireExactPermission,
+            Runnable registration) {
+        OperationLog.Operation op = action == null ? null : OperationLog.beginSystem(action,
+                OperationLog.details().put("phase", "SCHEDULE").ref("alarm", alarm.getId()));
+        boolean completed = false;
+        try {
+            if (!requireExactPermission || hasExactAlarmPermission()) {
+                registration.run();
+                completed = true;
+            }
+        } catch (RuntimeException e) {
+            if (op != null) op.fail(e);
+            throw e;
+        }
+        if (op != null) {
+            if (completed) op.success();
+            else op.finish(Outcome.BLOCKED, OperationLog.details().put("reason", "PERMISSION_DENIED"));
+        }
+        return completed;
+    }
+
+    /**
      * 显示降级模式提示
      */
     private void showDegradedModeToast() {
@@ -394,6 +479,13 @@ public class AlarmScheduler {
      * 请求精确闹钟和系统闹钟权限
      */
     public void requestPermissions(FragmentActivity activity, Runnable onGranted) {
+        requestPermissions(activity, onGranted, null);
+    }
+
+    /**
+     * @param onCancelled 权限流程被取消时回调，只用于记录日志；为 null 时不回调
+     */
+    public void requestPermissions(FragmentActivity activity, Runnable onGranted, Runnable onCancelled) {
         // 检查并请求SET_ALARM权限
         if (!hasSetAlarmPermission()) {
             new MaterialAlertDialogBuilder(activity)
@@ -405,33 +497,54 @@ public class AlarmScheduler {
                             REQUEST_SET_ALARM_PERMISSION))
                     .setNegativeButton(R.string.use_app_alarm_only, (dialog, which) -> {
                         showDegradedModeToast();
-                        checkExactAlarmPermission(activity, onGranted);
+                        checkExactAlarmPermission(activity, onGranted, onCancelled);
+                    })
+                    .setOnCancelListener(dialog -> {
+                        if (onCancelled != null) onCancelled.run();
                     })
                     .show();
             return;
         }
 
-        checkExactAlarmPermission(activity, onGranted);
+        checkExactAlarmPermission(activity, onGranted, onCancelled);
     }
 
     /**
      * 检查精确闹钟权限
      */
-    private void checkExactAlarmPermission(FragmentActivity activity, Runnable onGranted) {
+    private void checkExactAlarmPermission(FragmentActivity activity, Runnable onGranted, Runnable onCancelled) {
         // 检查并请求SCHEDULE_EXACT_ALARM权限
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             if (!alarmManager.canScheduleExactAlarms()) {
+                OperationLog.record(Action.PERMISSION_REQUEST, Outcome.STARTED,
+                        OperationLog.details().put("permission", "EXACT_ALARM").put("source", "USER"));
                 new MaterialAlertDialogBuilder(activity)
                         .setTitle(R.string.exact_alarm_permission_title)
                         .setMessage(R.string.exact_alarm_permission_message)
-                        .setPositiveButton(R.string.go_to_settings, (dialog, which) -> activity.startActivity(
-                                new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM)))
-                        .setNegativeButton(R.string.cancel, null)
+                        .setPositiveButton(R.string.go_to_settings, (dialog, which) -> {
+                            activity.startActivity(
+                                    new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM));
+                            // 跳转到系统设置页只表示已交给系统，是否授权以之后实际观察到的状态为准。
+                            OperationLog.record(Action.PERMISSION_REQUEST, Outcome.DISPATCHED,
+                                    OperationLog.details().put("permission", "EXACT_ALARM")
+                                            .put("source", "USER"));
+                        })
+                        .setNegativeButton(R.string.cancel, (dialog, which) ->
+                                exactAlarmPermissionCancelled(onCancelled))
+                        .setOnCancelListener(dialog -> exactAlarmPermissionCancelled(onCancelled))
                         .show();
                 return;
             }
         }
 
         onGranted.run();
+    }
+
+    /** 用户取消精确闹钟权限对话框：权限仍未授予，这次申请按未通过处理。 */
+    private static void exactAlarmPermissionCancelled(Runnable onCancelled) {
+        OperationLog.record(Action.PERMISSION_RESULT, Outcome.BLOCKED,
+                OperationLog.details().put("permission", "EXACT_ALARM").put("enabled", false)
+                        .put("source", "USER").put("reason", "PERMISSION_DENIED"));
+        if (onCancelled != null) onCancelled.run();
     }
 }

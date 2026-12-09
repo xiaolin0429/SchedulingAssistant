@@ -25,6 +25,9 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.activity.result.ActivityResultLauncher;
 import android.os.Environment;
+import com.schedule.assistant.logging.OperationLog;
+import com.schedule.assistant.logging.OperationLog.Action;
+import com.schedule.assistant.logging.OperationLog.Outcome;
 
 public class ProfileMainFragment extends Fragment {
 
@@ -39,6 +42,11 @@ public class ProfileMainFragment extends Fragment {
         requestPermissionLauncher = registerForActivityResult(
                 new ActivityResultContracts.RequestPermission(),
                 isGranted -> {
+                    OperationLog.Details result = OperationLog.details()
+                            .put("permission", "STORAGE").put("enabled", isGranted);
+                    OperationLog.record(Action.PERMISSION_RESULT,
+                            isGranted ? Outcome.SUCCESS : Outcome.BLOCKED,
+                            isGranted ? result : result.put("reason", "PERMISSION_DENIED"));
                     if (isGranted) {
                         Navigation.findNavController(requireView())
                                 .navigate(R.id.action_profileMainFragment_to_backupFragment);
@@ -57,6 +65,8 @@ public class ProfileMainFragment extends Fragment {
     }
 
     private void requestStoragePermission() {
+        OperationLog.Details request = OperationLog.details()
+                .put("permission", "STORAGE").put("source", "USER");
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             try {
                 Intent intent = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION);
@@ -67,7 +77,10 @@ public class ProfileMainFragment extends Fragment {
                 Intent intent = new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION);
                 startActivity(intent);
             }
+            // 系统设置页没有返回结果，这里只记录请求。
+            OperationLog.record(Action.PERMISSION_REQUEST, Outcome.STARTED, request);
         } else {
+            OperationLog.record(Action.PERMISSION_REQUEST, Outcome.STARTED, request);
             requestPermissionLauncher.launch(Manifest.permission.READ_EXTERNAL_STORAGE);
         }
     }

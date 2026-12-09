@@ -33,6 +33,10 @@ import com.schedule.assistant.databinding.FragmentHomeBinding;
 import com.schedule.assistant.data.entity.Shift;
 import com.schedule.assistant.data.entity.ShiftType;
 import com.schedule.assistant.data.entity.ShiftTypeEntity;
+import com.schedule.assistant.logging.OperationLog;
+import com.schedule.assistant.logging.OperationLog.Action;
+import com.schedule.assistant.logging.OperationLog.Details;
+import com.schedule.assistant.logging.OperationLog.Outcome;
 import com.schedule.assistant.ui.calendar.CalendarDayBinder;
 import com.schedule.assistant.ui.calendar.CalendarHeaderBinder;
 import com.schedule.assistant.ui.dialog.NoteDialogFragment;
@@ -70,6 +74,8 @@ public class HomeFragment extends Fragment implements CalendarDayBinder.OnDayCli
     private HomeBatchViewModel batchModel;
     private HomeBatchSheet batchSheet;
     private OnBackPressedCallback batchBack;
+    /** 日志中已经登记的日历显示月份，用来区分用户翻月和初始化定位。 */
+    private YearMonth loggedMonth;
 
     /**
      * 更新日期格式化器
@@ -161,6 +167,13 @@ public class HomeFragment extends Fragment implements CalendarDayBinder.OnDayCli
             if (binding != null) {
                 // 转换 CalendarMonth 到 YearMonth
                 YearMonth month = YearMonth.of(calendarMonth.getYear(), calendarMonth.getMonth());
+                // 初始化定位和界面重建只是回到同一个月，不算用户翻月。
+                if (loggedMonth != null && !month.equals(loggedMonth)) {
+                    OperationLog.record(Action.MONTH_CHANGE, Outcome.CHANGED,
+                            OperationLog.details().put("direction",
+                                    month.isAfter(loggedMonth) ? "NEXT" : "PREVIOUS"));
+                }
+                loggedMonth = month;
 
                 // 加载新月份的数据
                 viewModel.loadMonthShifts(month);
@@ -183,6 +196,9 @@ public class HomeFragment extends Fragment implements CalendarDayBinder.OnDayCli
         });
 
         binding.cloudSyncButton.setOnClickListener(v -> {
+            // 云同步尚未实现，只记录用户点过这个入口。
+            OperationLog.record(Action.CLOUD_SYNC, Outcome.BLOCKED,
+                    OperationLog.details().put("reason", "UNSUPPORTED"));
             // TODO: 实现云同步功能
         });
 
@@ -198,6 +214,7 @@ public class HomeFragment extends Fragment implements CalendarDayBinder.OnDayCli
             if (selectedDate != null) {
                 Shift currentShift = viewModel.getSelectedShift().getValue();
                 String currentNote = currentShift != null ? currentShift.getNote() : null;
+                OperationLog.record(Action.NOTE_SAVE, Outcome.OPENED, dateReference(selectedDate));
                 NoteDialogFragment dialog = NoteDialogFragment.newInstance(selectedDate, currentNote);
                 dialog.show(getChildFragmentManager(), "add_note");
             } else {
@@ -208,6 +225,7 @@ public class HomeFragment extends Fragment implements CalendarDayBinder.OnDayCli
         binding.startScheduleButton.setOnClickListener(v -> {
             LocalDate date = selectedDate;
             if (date != null) {
+                OperationLog.record(Action.SHIFT_SAVE, Outcome.OPENED, dateReference(date));
                 showShiftTypeDialog(date);
             } else {
                 Toast.makeText(requireContext(), R.string.please_select_date, Toast.LENGTH_SHORT).show();
@@ -215,6 +233,9 @@ public class HomeFragment extends Fragment implements CalendarDayBinder.OnDayCli
         });
 
         binding.nextShiftButton.setOnClickListener(v -> {
+            OperationLog.record(Action.BATCH_SELECT, Outcome.CHANGED,
+                    OperationLog.details().put("selected_count",
+                            batchModel.getDraft().getDates().size()));
             batchModel.getDraft().enter();
             batchModel.changed();
         });
@@ -230,13 +251,18 @@ public class HomeFragment extends Fragment implements CalendarDayBinder.OnDayCli
         requireActivity().getOnBackPressedDispatcher().addCallback(getViewLifecycleOwner(), batchBack);
         binding.batchSelectMonth.setOnClickListener(v -> {
             if (batchModel.isBusy()) return;
-            batchModel.getDraft().selectMonth(viewModel.getCurrentMonth());
+            BatchSelectionDraft draft = batchModel.getDraft();
+            int before = draft.getDates().size();
+            draft.selectMonth(viewModel.getCurrentMonth());
             batchModel.changed();
+            OperationLog.record(Action.BATCH_SELECT, Outcome.CHANGED, selectionDetails(draft, before));
         });
         binding.batchClear.setOnClickListener(v -> {
             if (batchModel.isBusy()) return;
             batchModel.getDraft().clearDates();
             batchModel.changed();
+            OperationLog.record(Action.BATCH_SELECT, Outcome.CHANGED,
+                    OperationLog.details().put("selected_count", 0));
         });
         binding.batchRange.setOnClickListener(v -> showBatchRange());
         binding.batchExit.setOnClickListener(v -> requestBatchExit(() -> {}));
@@ -292,18 +318,25 @@ public class HomeFragment extends Fragment implements CalendarDayBinder.OnDayCli
     public boolean requestBatchExit(Runnable afterExit) {
         if (batchModel == null || !batchModel.getDraft().isActive()) return true;
         if (batchModel.isBusy()) return false;
+        Details selection = OperationLog.details()
+                .put("selected_count", batchModel.getDraft().getDates().size());
         if (!batchModel.getDraft().hasDraft()) {
             batchModel.getDraft().exit();
             batchModel.changed();
+            OperationLog.record(Action.BATCH_EXIT, Outcome.CHANGED, selection);
             return true;
         }
         new AlertDialog.Builder(requireContext())
                 .setTitle(R.string.batch_calendar_discard_title)
                 .setMessage(R.string.batch_calendar_discard_body)
-                .setNegativeButton(R.string.batch_calendar_continue, null)
+                .setNegativeButton(R.string.batch_calendar_continue, (dialog, which) ->
+                        OperationLog.record(Action.BATCH_EXIT, Outcome.CANCELLED, selection))
+                .setOnCancelListener(dialog ->
+                        OperationLog.record(Action.BATCH_EXIT, Outcome.CANCELLED, selection))
                 .setPositiveButton(R.string.batch_calendar_discard, (dialog, which) -> {
                     batchModel.getDraft().exit();
                     batchModel.changed();
+                    OperationLog.record(Action.BATCH_EXIT, Outcome.CHANGED, selection);
                     afterExit.run();
                 }).show();
         return false;
@@ -322,6 +355,9 @@ public class HomeFragment extends Fragment implements CalendarDayBinder.OnDayCli
         MaterialDatePicker<Pair<Long, Long>> picker = MaterialDatePicker.Builder.dateRangePicker()
                 .setTitleText(R.string.batch_calendar_range).setCalendarConstraints(constraints).build();
         picker.addOnPositiveButtonClickListener(this::addBatchRange);
+        picker.addOnCancelListener(dialog -> OperationLog.record(Action.BATCH_SELECT,
+                Outcome.CANCELLED, OperationLog.details()
+                        .put("selected_count", batchModel.getDraft().getDates().size())));
         picker.show(getChildFragmentManager(), RANGE_TAG);
     }
 
@@ -332,19 +368,41 @@ public class HomeFragment extends Fragment implements CalendarDayBinder.OnDayCli
             MaterialDatePicker<Pair<Long, Long>> range = (MaterialDatePicker<Pair<Long, Long>>) picker;
             range.clearOnPositiveButtonClickListeners();
             range.addOnPositiveButtonClickListener(this::addBatchRange);
+            range.clearOnCancelListeners();
+            range.addOnCancelListener(dialog -> OperationLog.record(Action.BATCH_SELECT,
+                    Outcome.CANCELLED, OperationLog.details()
+                            .put("selected_count", batchModel.getDraft().getDates().size())));
         }
     }
 
     private void addBatchRange(Pair<Long, Long> range) {
         if (range == null || range.first == null || range.second == null || batchModel.isBusy()) return;
+        BatchSelectionDraft draft = batchModel.getDraft();
+        int before = draft.getDates().size();
         try {
-            batchModel.getDraft().addRange(
+            draft.addRange(
                     Instant.ofEpochMilli(range.first).atZone(ZoneOffset.UTC).toLocalDate(),
                     Instant.ofEpochMilli(range.second).atZone(ZoneOffset.UTC).toLocalDate());
             batchModel.changed();
+            // 范围合并只记一条汇总，不按天记录。
+            OperationLog.record(Action.BATCH_SELECT, Outcome.CHANGED, selectionDetails(draft, before));
         } catch (IllegalArgumentException error) {
+            OperationLog.record(Action.BATCH_SELECT, Outcome.BLOCKED,
+                    OperationLog.details().put("reason", "INVALID_INPUT"));
             Toast.makeText(requireContext(), error.getMessage(), Toast.LENGTH_LONG).show();
         }
+    }
+
+    /** 当前选中数量，以及全选本月或范围合并时新增的数量；日期本身不进入记录。 */
+    private static Details selectionDetails(BatchSelectionDraft draft, int before) {
+        int selected = draft.getDates().size();
+        return OperationLog.details().put("selected_count", selected)
+                .put("merged_count", selected - before);
+    }
+
+    /** 单日操作只带匿名日期引用，用于关联同一天的保存、备注和删除。 */
+    private static Details dateReference(LocalDate date) {
+        return OperationLog.details().ref("date", date.toString());
     }
 
     private static long utc(LocalDate date) { return date.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(); }
@@ -352,18 +410,27 @@ public class HomeFragment extends Fragment implements CalendarDayBinder.OnDayCli
     private void confirmDeleteShift() {
         LocalDate date = selectedDate;
         if (date == null) {
+            OperationLog.record(Action.SHIFT_DELETE, Outcome.BLOCKED,
+                    OperationLog.details().put("reason", "INVALID_INPUT"));
             Toast.makeText(requireContext(), R.string.please_select_date, Toast.LENGTH_SHORT).show();
             return;
         }
         if (viewModel.getSelectedShift().getValue() == null) {
+            OperationLog.record(Action.SHIFT_DELETE, Outcome.BLOCKED,
+                    dateReference(date).put("reason", "NOT_FOUND"));
             Toast.makeText(requireContext(), R.string.no_shift_today, Toast.LENGTH_SHORT).show();
             return;
         }
+        Details reference = dateReference(date);
+        OperationLog.record(Action.SHIFT_DELETE, Outcome.OPENED, reference);
         new AlertDialog.Builder(requireContext())
                 .setTitle(R.string.delete_shift_schedule)
                 .setMessage(getString(R.string.delete_shift_confirm_message, date.format(formatter)))
                 .setPositiveButton(R.string.delete, (dialog, which) -> viewModel.deleteShiftsByDate(date))
-                .setNegativeButton(R.string.cancel, null)
+                .setNegativeButton(R.string.cancel, (dialog, which) ->
+                        OperationLog.record(Action.SHIFT_DELETE, Outcome.CANCELLED, reference))
+                .setOnCancelListener(dialog ->
+                        OperationLog.record(Action.SHIFT_DELETE, Outcome.CANCELLED, reference))
                 .show();
     }
 
@@ -480,11 +547,14 @@ public class HomeFragment extends Fragment implements CalendarDayBinder.OnDayCli
             if (!batchModel.isBusy()) {
                 batchModel.getDraft().toggle(day.getDate());
                 batchModel.changed();
+                OperationLog.record(Action.BATCH_SELECT, Outcome.CHANGED, OperationLog.details()
+                        .put("selected_count", batchModel.getDraft().getDates().size()));
             }
             return;
         }
         LocalDate previousDate = selectedDate;
         selectedDate = day.getDate();
+        OperationLog.record(Action.DATE_SELECT, Outcome.CHANGED, dateReference(selectedDate));
 
         // 更新ViewModel中的选中日期
         viewModel.selectDate(selectedDate);
@@ -501,6 +571,8 @@ public class HomeFragment extends Fragment implements CalendarDayBinder.OnDayCli
 
     private void showShiftTypeDialog(LocalDate date) {
         if (shiftTypes.isEmpty()) {
+            OperationLog.record(Action.SHIFT_SAVE, Outcome.BLOCKED,
+                    dateReference(date).put("reason", "NOT_FOUND"));
             Toast.makeText(requireContext(), R.string.no_shift_types_available, Toast.LENGTH_SHORT).show();
             return;
         }
@@ -512,7 +584,8 @@ public class HomeFragment extends Fragment implements CalendarDayBinder.OnDayCli
             }
             OverwriteNoteConfirmationDialog.show(requireContext(), R.string.edit_shift,
                     getString(R.string.change_shift_confirm_message),
-                    replacementNote -> showShiftTypeSelectionDialog(date, availableTypes, replacementNote));
+                    replacementNote -> showShiftTypeSelectionDialog(date, availableTypes, replacementNote),
+                    () -> OperationLog.record(Action.SHIFT_SAVE, Outcome.CANCELLED, dateReference(date)));
         });
     }
 
@@ -533,6 +606,7 @@ public class HomeFragment extends Fragment implements CalendarDayBinder.OnDayCli
             shiftTypeNames[i] = shiftTypes.get(i).getName();
         }
 
+        Details reference = dateReference(date);
         new AlertDialog.Builder(requireContext())
                 .setTitle(R.string.select_shift_type)
                 .setItems(shiftTypeNames, (dialog, which) -> {
@@ -549,7 +623,10 @@ public class HomeFragment extends Fragment implements CalendarDayBinder.OnDayCli
                         viewModel.selectDate(date);
                     }
                 })
-                .setNegativeButton(R.string.cancel, null)
+                .setNegativeButton(R.string.cancel, (dialog, which) ->
+                        OperationLog.record(Action.SHIFT_SAVE, Outcome.CANCELLED, reference))
+                .setOnCancelListener(dialog ->
+                        OperationLog.record(Action.SHIFT_SAVE, Outcome.CANCELLED, reference))
                 .show();
     }
 

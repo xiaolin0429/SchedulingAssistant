@@ -3,6 +3,7 @@ package com.schedule.assistant.ui.dialog;
 import static com.schedule.assistant.ui.schedule.ScheduleRuleUi.*;
 
 import android.content.Context;
+import android.content.DialogInterface;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
@@ -43,6 +44,9 @@ import com.schedule.assistant.data.repository.ScheduleRuleApplication.Preview;
 import com.schedule.assistant.data.repository.ScheduleRuleApplication.Row;
 import com.schedule.assistant.data.repository.ScheduleRuleApplication.SkipReason;
 import com.schedule.assistant.databinding.DialogAutoScheduleBinding;
+import com.schedule.assistant.logging.OperationLog;
+import com.schedule.assistant.logging.OperationLog.Action;
+import com.schedule.assistant.logging.OperationLog.Outcome;
 import com.schedule.assistant.ui.schedule.ScheduleRuleEditorDialogFragment;
 import com.schedule.assistant.util.DateFontScale;
 import com.schedule.assistant.viewmodel.AutoScheduleViewModel;
@@ -97,7 +101,10 @@ public class AutoScheduleDialogFragment extends BottomSheetDialogFragment {
         });
         binding.previewButton.setOnClickListener(v -> viewModel.preview());
         binding.confirmButton.setOnClickListener(v -> confirm());
-        binding.cancelButton.setOnClickListener(v -> dismiss());
+        binding.cancelButton.setOnClickListener(v -> {
+            OperationLog.record(Action.RULE_CANCEL, Outcome.CANCELLED, OperationLog.details());
+            dismiss();
+        });
         binding.startDate.setOnClickListener(v -> pickApplicationDate(true));
         binding.endDate.setOnClickListener(v -> pickApplicationDate(false));
 
@@ -117,6 +124,13 @@ public class AutoScheduleDialogFragment extends BottomSheetDialogFragment {
         expandSheet((BottomSheetDialog) requireDialog());
         updateSheetHeight();
         updateDismissBehavior();
+    }
+
+    @Override
+    public void onCancel(@NonNull DialogInterface dialog) {
+        // 返回键、下滑和点击外部都是用户取消；应用成功后关闭不会走到这里。
+        OperationLog.record(Action.RULE_CANCEL, Outcome.CANCELLED, OperationLog.details());
+        super.onCancel(dialog);
     }
 
     private void render(State next) {
@@ -363,7 +377,12 @@ public class AutoScheduleDialogFragment extends BottomSheetDialogFragment {
                             if (which >= ids.size()) openEditor(ScheduleRuleEditorDialogFragment.Mode.SAVE_AS, current);
                             else viewModel.selectDefaultTemplate(ids.get(which));
                         })
-                .setNegativeButton(R.string.cancel, null)
+                .setNegativeButton(R.string.cancel, (dialog, which) ->
+                        OperationLog.record(Action.RULE_CANCEL, Outcome.CANCELLED,
+                                OperationLog.details()))
+                .setOnCancelListener(dialog ->
+                        OperationLog.record(Action.RULE_CANCEL, Outcome.CANCELLED,
+                                OperationLog.details()))
                 .setPositiveButton(R.string.schedule_rule_new, (dialog, which) ->
                         openEditor(ScheduleRuleEditorDialogFragment.Mode.NEW, null));
         if (current != null && state.shiftTypes != null) {
@@ -375,6 +394,8 @@ public class AutoScheduleDialogFragment extends BottomSheetDialogFragment {
 
     private void openEditor(ScheduleRuleEditorDialogFragment.Mode mode, @Nullable ScheduleRule rule) {
         if (getChildFragmentManager().findFragmentByTag(EDITOR) == null) {
+            OperationLog.record(ScheduleRuleEditorDialogFragment.trackedAction(mode), Outcome.OPENED,
+                    OperationLog.details());
             ScheduleRuleEditorDialogFragment.create(mode, rule).show(getChildFragmentManager(), EDITOR);
         }
     }
@@ -519,8 +540,13 @@ public class AutoScheduleDialogFragment extends BottomSheetDialogFragment {
         }
         String message = getString(R.string.schedule_rule_overwrite_details, dates.size(),
                 summary.historyCount(today), String.join("\n", dates), summary.added);
+        // 覆盖确认框打开后才可能写入；是否替换备注由确认结果决定。
+        OperationLog.record(Action.RULE_APPLY, Outcome.OPENED,
+                OperationLog.details().put("overwrite", true));
         OverwriteNoteConfirmationDialog.show(requireContext(), R.string.auto_schedule_confirm_title, message,
-                note -> viewModel.apply(expected, true, note));
+                note -> viewModel.apply(expected, true, note),
+                () -> OperationLog.record(Action.RULE_APPLY, Outcome.CANCELLED,
+                        OperationLog.details().put("overwrite", true)));
     }
 
     @Override

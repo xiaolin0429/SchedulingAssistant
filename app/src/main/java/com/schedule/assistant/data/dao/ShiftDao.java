@@ -86,8 +86,25 @@ public interface ShiftDao {
     /** A null note preserves existing text; an empty string clears it. */
     @Transaction
     default void replaceShiftsAtomically(List<Shift> shifts, @Nullable String replacementNote) {
+        replaceShiftsAtomicallyWithOverwriteResult(shifts, replacementNote);
+    }
+
+    /** Reports replacement of scheduled content, not insertion or filling note-only rows. */
+    @Transaction
+    default boolean replaceShiftsAtomicallyWithOverwriteResult(List<Shift> shifts,
+            @Nullable String replacementNote) {
+        boolean overwritten = false;
         for (Shift shift : shifts) {
             List<Shift> existing = getShiftsBetweenSync(shift.getDate(), shift.getDate());
+            for (Shift previous : existing) {
+                String start = previous.getStartTime();
+                String end = previous.getEndTime();
+                if (previous.getShiftTypeId() != 0 || previous.getType() != ShiftType.NO_SHIFT
+                        || (start != null && !start.isEmpty() && !"-".equals(start))
+                        || (end != null && !end.isEmpty() && !"-".equals(end))) {
+                    overwritten = true;
+                }
+            }
             if (existing.isEmpty()) {
                 insertScheduledShift(shift);
             } else if (existing.size() == 1) {
@@ -101,6 +118,7 @@ public interface ShiftDao {
                 insertScheduledShift(shift);
             }
         }
+        return overwritten;
     }
 
     /** Latest-updated non-empty note among rows of one date, or null when none has text. */

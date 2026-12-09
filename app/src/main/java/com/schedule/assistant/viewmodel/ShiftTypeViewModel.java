@@ -9,6 +9,9 @@ import androidx.lifecycle.Observer;
 import com.schedule.assistant.data.entity.ShiftTypeEntity;
 import com.schedule.assistant.data.repository.ShiftRepository;
 import com.schedule.assistant.data.repository.ShiftTypeRepository;
+import com.schedule.assistant.logging.OperationLog;
+import com.schedule.assistant.logging.OperationLog.Action;
+import com.schedule.assistant.logging.OperationLog.Outcome;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -110,7 +113,12 @@ public class ShiftTypeViewModel extends AndroidViewModel {
         List<ShiftTypeEntity> moved = new ArrayList<>(allShiftTypes.getValue());
         dragOriginal = null;
         orderDragging.setValue(false);
-        if (ids(original).equals(ids(moved))) return;
+        if (ids(original).equals(ids(moved))) {
+            // 拖回原位时顺序没有变化，不会有写入。
+            OperationLog.record(Action.TYPE_REORDER, Outcome.SKIPPED,
+                    OperationLog.details().put("count", moved.size()));
+            return;
+        }
         orderWritePending = true;
         orderSaving.setValue(true);
         orderStatusMessage.setValue("正在保存顺序");
@@ -178,6 +186,8 @@ public class ShiftTypeViewModel extends AndroidViewModel {
         if (!beginMutation()) return;
         repository.getShiftTypeByIdDirect(shiftType.getId(), oldShiftType -> {
             if (oldShiftType == null) {
+                OperationLog.record(Action.TYPE_EDIT, Outcome.BLOCKED,
+                        OperationLog.details().ref("type", shiftType.getId()).put("reason", "NOT_FOUND"));
                 mutationCallback("更新班次类型失败").onError("班次类型已删除");
             } else if (!Objects.equals(oldShiftType.getStartTime(), shiftType.getStartTime())
                     || !Objects.equals(oldShiftType.getEndTime(), shiftType.getEndTime())) {
@@ -192,6 +202,8 @@ public class ShiftTypeViewModel extends AndroidViewModel {
     public void delete(ShiftTypeEntity shiftType) {
         if (isBusy() || dragOriginal != null) return;
         if (shiftType.isDefault()) {
+            OperationLog.record(Action.TYPE_DELETE, Outcome.BLOCKED,
+                    OperationLog.details().ref("type", shiftType.getId()).put("reason", "FORBIDDEN"));
             errorMessage.setValue("默认班次类型不能删除");
             return;
         }

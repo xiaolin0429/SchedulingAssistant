@@ -3,6 +3,7 @@ package com.schedule.assistant.ui.alarm;
 import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.app.AlarmManager;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.media.Ringtone;
@@ -39,6 +40,9 @@ import com.google.android.material.timepicker.TimeFormat;
 import com.schedule.assistant.R;
 import com.schedule.assistant.data.entity.AlarmEntity;
 import com.schedule.assistant.databinding.FragmentAlarmBinding;
+import com.schedule.assistant.logging.OperationLog;
+import com.schedule.assistant.logging.OperationLog.Action;
+import com.schedule.assistant.logging.OperationLog.Outcome;
 import com.schedule.assistant.receiver.AlarmReceiver;
 import com.schedule.assistant.ui.adapter.AlarmAdapter;
 import com.schedule.assistant.viewmodel.AlarmViewModel;
@@ -58,11 +62,12 @@ public class AlarmFragment extends Fragment implements AlarmAdapter.OnAlarmActio
     private FragmentAlarmBinding binding;
     private AlarmViewModel viewModel;
     private AlarmAdapter adapter;
-    private static final int REQUEST_NOTIFICATION_PERMISSION = 1;
     private AlarmEntity currentEditingAlarm;
     private TextView currentSoundText;
     private long notificationAlarmId = -1;
     private boolean pendingNotificationFocus;
+    /** 发起权限流程时精确闹钟权限尚未授予，回到页面后需要确认实际结果。 */
+    private boolean exactAlarmResultPending;
 
     // 注册铃声选择结果回调
     private final ActivityResultLauncher<Intent> soundPickerLauncher = registerForActivityResult(
@@ -75,6 +80,15 @@ public class AlarmFragment extends Fragment implements AlarmAdapter.OnAlarmActio
                         currentSoundText.setText(getSoundName(uri.toString()));
                     }
                 }
+            });
+
+    private final ActivityResultLauncher<String> notificationPermissionLauncher = registerForActivityResult(
+            new ActivityResultContracts.RequestPermission(),
+            granted -> {
+                OperationLog.Details result = OperationLog.details().put("permission", "NOTIFICATION")
+                        .put("enabled", granted).put("source", "USER");
+                OperationLog.record(Action.PERMISSION_RESULT, granted ? Outcome.SUCCESS : Outcome.BLOCKED,
+                        granted ? result : result.put("reason", "PERMISSION_DENIED"));
             });
 
     @Override
@@ -139,7 +153,9 @@ public class AlarmFragment extends Fragment implements AlarmAdapter.OnAlarmActio
                 .setTitle(R.string.disable_all_alarms_title)
                 .setMessage(R.string.disable_all_alarms_message)
                 .setPositiveButton(R.string.confirm, (dialog, which) -> viewModel.disableAllAlarms())
-                .setNegativeButton(R.string.cancel, null)
+                .setNegativeButton(R.string.cancel,
+                        (dialog, which) -> logDialogCancelled(Action.ALARM_DISABLE_ALL, null))
+                .setOnCancelListener(dialog -> logDialogCancelled(Action.ALARM_DISABLE_ALL, null))
                 .show();
     }
 
@@ -314,6 +330,8 @@ public class AlarmFragment extends Fragment implements AlarmAdapter.OnAlarmActio
         adapter.closeOpenedItem();
         if (alarm.isEnabled()) {
             Snackbar.make(binding.getRoot(), R.string.alarm_cannot_edit_enabled, Snackbar.LENGTH_SHORT).show();
+            OperationLog.record(Action.ALARM_EDIT, Outcome.BLOCKED,
+                    OperationLog.details().put("reason", "FORBIDDEN").ref("alarm", alarm.getId()));
             return;
         }
         showEditAlarmDialog(alarm);
@@ -329,7 +347,9 @@ public class AlarmFragment extends Fragment implements AlarmAdapter.OnAlarmActio
                     viewModel.deleteAlarm(alarm);
                     showDeleteSuccessMessage();
                 })
-                .setNegativeButton(R.string.cancel, null)
+                .setNegativeButton(R.string.cancel,
+                        (dialog, which) -> logDialogCancelled(Action.ALARM_DELETE, alarm.getId()))
+                .setOnCancelListener(dialog -> logDialogCancelled(Action.ALARM_DELETE, alarm.getId()))
                 .show();
     }
 
@@ -337,8 +357,14 @@ public class AlarmFragment extends Fragment implements AlarmAdapter.OnAlarmActio
     public void onAlarmToggle(AlarmEntity alarm, boolean enabled) {
         if (enabled) {
             // 启用闹钟时，先请求权限再创建系统闹钟
+            expectExactAlarmResult();
             viewModel.requestAlarmPermissions(requireActivity(),
-                    () -> viewModel.toggleAlarm(requireActivity(), alarm.getId(), true));
+                    () -> viewModel.toggleAlarm(requireActivity(), alarm.getId(), true),
+                    () -> {
+                        exactAlarmResultPending = false;
+                        OperationLog.record(Action.ALARM_TOGGLE, Outcome.CANCELLED,
+                                OperationLog.details().put("enabled", true).ref("alarm", alarm.getId()));
+                    });
         } else {
             // 禁用闹钟时，直接关闭
             viewModel.toggleAlarm(requireActivity(), alarm.getId(), false);
@@ -356,11 +382,41 @@ public class AlarmFragment extends Fragment implements AlarmAdapter.OnAlarmActio
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (ActivityCompat.checkSelfPermission(requireContext(),
                     Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                ActivityCompat.requestPermissions(
-                        requireActivity(),
-                        new String[] { Manifest.permission.POST_NOTIFICATIONS },
-                        REQUEST_NOTIFICATION_PERMISSION);
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS);
+                // 是否允许以之后收到的结果为准。
+                OperationLog.record(Action.PERMISSION_REQUEST, Outcome.STARTED,
+                        OperationLog.details().put("permission", "NOTIFICATION").put("source", "USER"));
             }
+        }
+    }
+
+    /** 对话框被取消：取消按钮、返回键等取消操作各记录一次，确认前没有写入操作。 */
+    private static void logDialogCancelled(Action action, Long alarmId) {
+        OperationLog.record(action, Outcome.CANCELLED, OperationLog.details().ref("alarm", alarmId));
+    }
+
+    /** 发起权限流程时精确闹钟权限尚未授予，回到页面后需要确认实际结果。 */
+    private void expectExactAlarmResult() {
+        exactAlarmResultPending = !hasExactAlarmPermission();
+    }
+
+    private boolean hasExactAlarmPermission() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            return true;
+        }
+        AlarmManager manager = requireContext().getSystemService(AlarmManager.class);
+        return manager == null || manager.canScheduleExactAlarms();
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        // 跳转到系统设置页不等于已授权，只记录回到页面后实际观察到的状态。
+        if (exactAlarmResultPending && hasExactAlarmPermission()) {
+            exactAlarmResultPending = false;
+            OperationLog.record(Action.PERMISSION_RESULT, Outcome.SUCCESS,
+                    OperationLog.details().put("permission", "EXACT_ALARM")
+                            .put("enabled", true).put("source", "USER"));
         }
     }
 
@@ -511,11 +567,23 @@ public class AlarmFragment extends Fragment implements AlarmAdapter.OnAlarmActio
                                 alarm.getMaxSnoozeCount());
                     } else {
                         // 更新现有闹钟
-                        viewModel.updateAlarm(requireActivity(), alarm);
+                        expectExactAlarmResult();
+                        viewModel.updateAlarm(requireActivity(), alarm, () -> {
+                            // 保存已确认，但权限流程被取消，闹钟不会写入。
+                            exactAlarmResultPending = false;
+                            OperationLog.record(Action.ALARM_EDIT, Outcome.CANCELLED,
+                                    OperationLog.details().ref("alarm", alarm.getId()));
+                        });
                     }
                     showUpdateSuccessMessage();
                 })
-                .setNegativeButton(R.string.cancel, null)
+                // 尚未保存的新闹钟没有数据库 ID，不生成匿名引用。
+                .setNegativeButton(R.string.cancel, (dialog, which) -> logDialogCancelled(
+                        alarm.getId() == 0 ? Action.ALARM_CREATE : Action.ALARM_EDIT,
+                        alarm.getId() == 0 ? null : alarm.getId()))
+                .setOnCancelListener(dialog -> logDialogCancelled(
+                        alarm.getId() == 0 ? Action.ALARM_CREATE : Action.ALARM_EDIT,
+                        alarm.getId() == 0 ? null : alarm.getId()))
                 .show();
     }
 

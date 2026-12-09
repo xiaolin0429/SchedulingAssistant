@@ -14,12 +14,16 @@ import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
 import androidx.navigation.NavController;
+import androidx.navigation.NavDestination;
 import androidx.navigation.fragment.NavHostFragment;
 import com.google.android.material.bottomnavigation.BottomNavigationView;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.schedule.assistant.receiver.AlarmReceiver;
 import com.schedule.assistant.service.DataBackupService;
 import com.schedule.assistant.ui.alarm.AlarmFragment;
+import com.schedule.assistant.logging.OperationLog;
+import com.schedule.assistant.logging.OperationLog.Action;
+import com.schedule.assistant.logging.OperationLog.Outcome;
 import java.io.File;
 import java.util.Locale;
 
@@ -43,7 +47,7 @@ public class MainActivity extends AppCompatActivity {
     protected void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
-        setupNavigation();
+        setupNavigation(savedInstanceState);
         handleAlarmIntent(getIntent());
 
         // 注册广播接收器
@@ -81,6 +85,8 @@ public class MainActivity extends AppCompatActivity {
             host.getChildFragmentManager().setFragmentResult(AlarmFragment.REQUEST_FOCUS_ALARM, result);
             BottomNavigationView navigation = findViewById(R.id.nav_view);
             navigation.setSelectedItemId(R.id.navigation_alarm);
+            OperationLog.record(Action.ALARM_NOTIFICATION_OPEN, Outcome.OPENED,
+                    OperationLog.details().ref("alarm", alarmId).put("source", "NOTIFICATION"));
         }
         intent.removeExtra(AlarmReceiver.EXTRA_ALARM_ID);
     }
@@ -126,17 +132,38 @@ public class MainActivity extends AppCompatActivity {
                         }
                     }).start();
                 })
-                .setNegativeButton(android.R.string.cancel, null)
+                .setNegativeButton(android.R.string.cancel, (dialog, which) ->
+                        OperationLog.record(Action.BACKUP_RESTORE, Outcome.CANCELLED,
+                                OperationLog.details().put("source", "STARTUP")))
+                .setOnCancelListener(dialog ->
+                        OperationLog.record(Action.BACKUP_RESTORE, Outcome.CANCELLED,
+                                OperationLog.details().put("source", "STARTUP")))
                 .show();
     }
 
-    private void setupNavigation() {
+    private void setupNavigation(Bundle savedInstanceState) {
         BottomNavigationView bottomNavigationView = findViewById(R.id.nav_view);
         NavHostFragment navHostFragment = (NavHostFragment) getSupportFragmentManager()
                 .findFragmentById(R.id.nav_host_fragment);
 
         if (navHostFragment != null) {
             navController = navHostFragment.getNavController();
+            // 页面重建时导航控制器会立即回调当前页面，这不代表用户重新进入。
+            navController.addOnDestinationChangedListener(new NavController.OnDestinationChangedListener() {
+                private boolean skipRestoredPage = savedInstanceState != null;
+
+                @Override
+                public void onDestinationChanged(@NonNull NavController controller,
+                        @NonNull NavDestination destination, @Nullable Bundle arguments) {
+                    if (skipRestoredPage) {
+                        skipRestoredPage = false;
+                        return;
+                    }
+                    String page = logPage(destination.getId());
+                    if (page != null) OperationLog.record(Action.PAGE_VIEW, Outcome.OPENED,
+                            OperationLog.details().put("page", page));
+                }
+            });
 
             // 设置底部导航栏点击监听
             bottomNavigationView.setOnItemSelectedListener(item -> {
@@ -165,5 +192,24 @@ public class MainActivity extends AppCompatActivity {
                 return true;
             });
         }
+    }
+
+    private static String logPage(int id) {
+        if (id == R.id.navigation_home) return "HOME";
+        if (id == R.id.navigation_shift || id == R.id.navigation_shift_type) return "SHIFT";
+        if (id == R.id.navigation_alarm) return "ALARM";
+        if (id == R.id.navigation_stats) return "STATS";
+        if (id == R.id.profileMainFragment) return "PROFILE";
+        if (id == R.id.profileFragment) return "PROFILE_EDIT";
+        if (id == R.id.settingsFragment) return "SETTINGS";
+        if (id == R.id.backupFragment) return "BACKUP";
+        if (id == R.id.helpFeedbackFragment) return "HELP";
+        if (id == R.id.clearCacheFragment) return "CACHE";
+        if (id == R.id.versionInfoFragment) return "VERSION";
+        if (id == R.id.openSourceLicenseFragment) return "LICENSE";
+        if (id == R.id.developerInfoFragment) return "DEVELOPER";
+        if (id == R.id.navigation_schedule_rule_templates) return "RULES";
+        if (id == R.id.navigation_shift_template) return "TEMPLATES";
+        return null;
     }
 }

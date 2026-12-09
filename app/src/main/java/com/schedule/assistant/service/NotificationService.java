@@ -20,6 +20,9 @@ import com.schedule.assistant.data.entity.Shift;
 import com.schedule.assistant.data.entity.ShiftType;
 import com.schedule.assistant.data.entity.ShiftTypeEntity;
 import com.schedule.assistant.data.entity.UserSettings;
+import com.schedule.assistant.logging.OperationLog;
+import com.schedule.assistant.logging.OperationLog.Action;
+import com.schedule.assistant.logging.OperationLog.Outcome;
 import com.schedule.assistant.receiver.ShiftReminderReceiver;
 import java.time.LocalDate;
 import java.time.LocalTime;
@@ -83,6 +86,11 @@ public final class NotificationService {
         UserSettings settings = db.userSettingsDao().getUserSettings();
         if (settings == null || !settings.isNotificationEnabled()
                 || !NotificationManagerCompat.from(context).areNotificationsEnabled()) {
+            // 只记录到点后系统通知被关闭、无法投递的情况；观察者刷新不产生记录。
+            if (deliver && !NotificationManagerCompat.from(context).areNotificationsEnabled()) {
+                OperationLog.recordSystem(Action.SHIFT_REMINDER, Outcome.BLOCKED,
+                        OperationLog.details().put("reason", "PERMISSION_DENIED"));
+            }
             cancelShiftNotifications(context);
             return;
         }
@@ -113,9 +121,15 @@ public final class NotificationService {
             long reminderTime = shiftTime - advance * 60_000L;
             if (deliver && reminderTime <= now) {
                 if (notifyShift(context, shift, type, start)) {
+                    OperationLog.recordSystem(Action.SHIFT_REMINDER, Outcome.SUCCESS,
+                            OperationLog.details().ref("shift", shift.getId()));
                     sent.edit().putString(key, signature).commit();
                     continue;
                 }
+                // 通知被关闭或渠道被禁用时无法投递。
+                OperationLog.recordSystem(Action.SHIFT_REMINDER, Outcome.BLOCKED,
+                        OperationLog.details().ref("shift", shift.getId())
+                                .put("reason", "PERMISSION_DENIED"));
                 // 权限被撤回时不重新注册已经到期的闹钟，避免立即重复触发。
                 continue;
             }
